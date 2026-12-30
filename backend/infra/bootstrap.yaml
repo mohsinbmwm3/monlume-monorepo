@@ -112,6 +112,8 @@ Resources:
   # AssumeRole. Compensating control: only the developer policy below can pass this role, and only to CloudFormation.
   CloudFormationExecutionRole:
     Type: AWS::IAM::Role
+    Metadata:
+      cfn-lint: { config: { ignore_checks: [W3037] } } # its action list lacks apigateway:TagResource, which AWS's live schema declares; tests/unit/provider-permissions.test.ts checks this policy
     Properties:
       RoleName: !Sub ${AppStackName}-cfn-exec
       Description: Used only by CloudFormation for the monlume-dev stack. Scoped to monlume-dev-* resources and unable to change itself.
@@ -139,6 +141,13 @@ Resources:
                     'aws:RequestTag/app': monlume
                     'aws:RequestTag/stage': dev
                     'aws:RequestedRegion': !Ref 'AWS::Region'
+              - Sid: CognitoTagPoolWhileCreating # creation also checks TagResource, before the pool carries any tag
+                Effect: Allow
+                Action: [cognito-idp:TagResource]
+                Resource: '*'
+                Condition:
+                  StringEquals: { 'aws:RequestTag/app': monlume, 'aws:RequestTag/stage': dev, 'aws:RequestedRegion': !Ref 'AWS::Region' }
+                  'Null': { 'aws:ResourceTag/app': 'true' } # never re-tags a pool that already belongs to an app
               - Sid: CognitoManageOwnPool
                 Effect: Allow
                 Action:
@@ -160,6 +169,8 @@ Resources:
                   - cognito-idp:GetUserPoolMfaConfig
                   - cognito-idp:TagResource
                   - cognito-idp:UntagResource
+                  - cognito-idp:ListTagsForResource
+                  - cognito-idp:ListUserPoolClientSecrets # part of the client read handler; this client has no secret
                 Resource: !If
                   - HasPoolId
                   - !Sub arn:${AWS::Partition}:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/${UserPoolId}
@@ -185,6 +196,9 @@ Resources:
                   - dynamodb:TagResource
                   - dynamodb:UntagResource
                   - dynamodb:ListTagsOfResource
+                  - dynamodb:DescribeContributorInsights
+                  - dynamodb:DescribeKinesisStreamingDestination
+                  - dynamodb:GetResourcePolicy
                 Resource:
                   - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${AppStackName}-*
                   - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${AppStackName}-*/index/*
@@ -206,11 +220,15 @@ Resources:
                   - lambda:TagResource
                   - lambda:UntagResource
                   - lambda:ListTags
+                  - lambda:GetFunctionCodeSigningConfig
+                  - lambda:GetFunctionRecursionConfig
+                  - lambda:GetRuntimeManagementConfig
+                  - lambda:GetFunctionScalingConfig
                 Resource: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AppStackName}-*
               # ---- API Gateway (HTTP API): IAM resources are path based and cannot be scoped by name ----
               - Sid: ApiGatewayHttpApi
                 Effect: Allow
-                Action: [apigateway:GET, apigateway:POST, apigateway:PUT, apigateway:PATCH, apigateway:DELETE]
+                Action: [apigateway:GET, apigateway:POST, apigateway:PUT, apigateway:PATCH, apigateway:DELETE, apigateway:TagResource, apigateway:UntagResource]
                 Resource:
                   - !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}::/apis
                   - !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}::/apis/*
@@ -218,7 +236,7 @@ Resources:
               # ---- Logs ----
               - Sid: LogGroups
                 Effect: Allow
-                Action: [logs:CreateLogGroup, logs:DeleteLogGroup, logs:PutRetentionPolicy, logs:DeleteRetentionPolicy, logs:TagResource, logs:UntagResource, logs:ListTagsForResource]
+                Action: [logs:CreateLogGroup, logs:DeleteLogGroup, logs:PutRetentionPolicy, logs:DeleteRetentionPolicy, logs:TagResource, logs:UntagResource, logs:ListTagsForResource, logs:GetDataProtectionPolicy, logs:DeleteDataProtectionPolicy, logs:DescribeIndexPolicies]
                 Resource: !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/monlume/dev/*
               - Sid: LogGroupLookupAndAccessLogDelivery # account-wide: API Gateway access logs write a log-group resource policy
                 Effect: Allow
@@ -235,11 +253,11 @@ Resources:
               # ---- EventBridge, SNS, CloudWatch, Budgets ----
               - Sid: ScheduleRule
                 Effect: Allow
-                Action: [events:PutRule, events:DeleteRule, events:DescribeRule, events:PutTargets, events:RemoveTargets, events:EnableRule, events:DisableRule, events:TagResource, events:UntagResource, events:ListTagsForResource]
+                Action: [events:PutRule, events:DeleteRule, events:DescribeRule, events:ListTargetsByRule, events:PutTargets, events:RemoveTargets, events:EnableRule, events:DisableRule, events:TagResource, events:UntagResource, events:ListTagsForResource]
                 Resource: !Sub arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:rule/${AppStackName}-*
               - Sid: Sns
                 Effect: Allow
-                Action: [sns:CreateTopic, sns:DeleteTopic, sns:GetTopicAttributes, sns:SetTopicAttributes, sns:Subscribe, sns:Unsubscribe, sns:TagResource, sns:UntagResource, sns:ListTagsForResource]
+                Action: [sns:CreateTopic, sns:DeleteTopic, sns:GetTopicAttributes, sns:SetTopicAttributes, sns:Subscribe, sns:Unsubscribe, sns:TagResource, sns:UntagResource, sns:ListTagsForResource, sns:GetDataProtectionPolicy]
                 Resource: !Sub arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:${AppStackName}-*
               - Sid: SnsSubscriptionLookup
                 Effect: Allow
@@ -255,8 +273,12 @@ Resources:
                 Resource: '*'
               - Sid: Budget
                 Effect: Allow
-                Action: [budgets:ViewBudget, budgets:ModifyBudget]
+                Action: [budgets:ViewBudget, budgets:ModifyBudget, budgets:TagResource, budgets:UntagResource, budgets:ListTagsForResource]
                 Resource: !Sub arn:${AWS::Partition}:budgets::${AWS::AccountId}:budget/${AppStackName}-*
+              - Sid: BudgetReadsPrimaryBillingView # read-only; declared by the AWS::Budgets::Budget handlers
+                Effect: Allow
+                Action: billing:GetBillingViewData
+                Resource: !Sub arn:${AWS::Partition}:billing::${AWS::AccountId}:billingview/primary
               # ---- IAM: exactly the two runtime roles, never anything else ----
               - Sid: CreateRuntimeRolesOnlyWithBoundary
                 Effect: Allow
@@ -267,7 +289,7 @@ Resources:
                 Condition: { StringEquals: { 'iam:PermissionsBoundary': !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${AppStackName}-lambda-boundary' } }
               - Sid: ManageRuntimeRoles
                 Effect: Allow
-                Action: [iam:GetRole, iam:DeleteRole, iam:TagRole, iam:UntagRole, iam:PutRolePolicy, iam:GetRolePolicy, iam:DeleteRolePolicy, iam:ListRolePolicies, iam:ListAttachedRolePolicies]
+                Action: [iam:GetRole, iam:DeleteRole, iam:TagRole, iam:UntagRole, iam:PutRolePolicy, iam:GetRolePolicy, iam:DeleteRolePolicy, iam:ListRolePolicies, iam:ListAttachedRolePolicies, iam:ListRoleTags, iam:UpdateRole, iam:UpdateRoleDescription]
                 Resource:
                   - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${AppStackName}-api-role
                   - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${AppStackName}-purge-role

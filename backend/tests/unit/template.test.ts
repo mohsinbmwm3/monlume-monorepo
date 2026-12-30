@@ -67,14 +67,15 @@ describe('template.yaml guardrails', () => {
   });
   it('data table: on-demand, encrypted, PITR, retained on stack deletion; ops table has TTL', () => {
     const d = res.DataTable;
-    expect(d.DeletionPolicy).toBe('Retain');
+    expect(d.DeletionPolicy).toBe('RetainExceptOnCreate'); // Retain, except when the creating operation itself rolls back
     expect(d.UpdateReplacePolicy).toBe('Retain');
     expect(d.Properties.BillingMode).toBe('PAY_PER_REQUEST');
     expect(d.Properties.SSESpecification.SSEEnabled).toBe(true);
     expect(d.Properties.PointInTimeRecoverySpecification.PointInTimeRecoveryEnabled).toBe(true);
     expect(d.Properties.GlobalSecondaryIndexes.map((g: any) => [g.IndexName, g.Projection.ProjectionType])).toEqual([['gsi1', 'KEYS_ONLY']]);
     expect(res.OpsTable.Properties.TimeToLiveSpecification).toEqual({ AttributeName: 'ttl', Enabled: true });
-    expect(res.UserPool.DeletionPolicy).toBe('Retain');
+    expect(res.UserPool.DeletionPolicy).toBe('RetainExceptOnCreate');
+    expect(res.UserPool.UpdateReplacePolicy).toBe('Retain');
   });
   it('throttles the gateway, bounds Lambda, caps retention, and defines alarms and a budget', () => {
     expect(res.HttpApi.Properties.DefaultRouteSettings.ThrottlingRateLimit).toBeLessThanOrEqual(50);

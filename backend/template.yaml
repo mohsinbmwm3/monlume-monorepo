@@ -62,7 +62,7 @@ Resources:
   # ---------------- Identity ----------------
   UserPool:
     Type: AWS::Cognito::UserPool
-    DeletionPolicy: Retain
+    DeletionPolicy: RetainExceptOnCreate # kept on stack deletion; removed only if the operation that first created it rolls back
     UpdateReplacePolicy: Retain
     Properties:
       UserPoolTags: { app: monlume, stage: !Ref Stage } # IAM scopes Cognito administration to pools carrying these tags
@@ -133,7 +133,7 @@ Resources:
   # ---------------- Data ----------------
   DataTable:
     Type: AWS::DynamoDB::Table
-    DeletionPolicy: Retain # IaC stack deletion must never silently discard user data
+    DeletionPolicy: RetainExceptOnCreate # stack deletion never discards user data; only a failed first creation cleans up the empty table
     UpdateReplacePolicy: Retain
     Properties:
       TableName: !Sub monlume-${Stage}-data
