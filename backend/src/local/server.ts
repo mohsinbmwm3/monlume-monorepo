@@ -9,12 +9,15 @@ import { createApp } from '../api/app.js';
 import { DEFAULT_LIMITS, LOCAL_CLIENT_ID, LOCAL_ISSUER, assertLocalAuthAllowed } from '../config/index.js';
 import { InMemoryRateLimiter, InMemoryRepository } from '../repositories/memory.js';
 import { createLogger } from '../security/logger.js';
-import { LOCAL_IDENTITIES, buildEvent, syntheticClaims } from './identities.js';
+import { LOCAL_IDENTITIES, buildEvent, localSubject, syntheticClaims } from './identities.js';
 import { seedMutations } from './seed.js';
+import { runPurgeCycle } from '../sync/lifecycle.js';
 
 assertLocalAuthAllowed(process.env);
 
 const port = Number(process.env.MONLUME_LOCAL_PORT ?? 8787);
+/** Lets end-to-end tests run the purge worker on demand. Off unless asked for; this server is loopback-only either way. */
+const testControls = process.env.MONLUME_LOCAL_TEST_CONTROLS === '1';
 const now = () => new Date();
 const repo = new InMemoryRepository();
 const app = createApp({
@@ -44,8 +47,13 @@ const server = createServer((req, res) => {
   req.on('end', () => {
     void (async () => {
       const url = new URL(req.url ?? '/', 'http://localhost');
-      const who = String(req.headers['x-local-identity'] ?? '').toLowerCase();
-      const sub = who in LOCAL_IDENTITIES ? LOCAL_IDENTITIES[who as keyof typeof LOCAL_IDENTITIES] : null;
+      if (testControls && req.method === 'POST' && url.pathname === '/__local/purge') {
+        const summary = await runPurgeCycle(repo, now());
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify(summary));
+        return;
+      }
+      const sub = localSubject(String(req.headers['x-local-identity'] ?? ''));
       const scopes = req.headers['x-local-scopes'];
       const authTime = req.headers['x-local-auth-age'];
       const claims = sub

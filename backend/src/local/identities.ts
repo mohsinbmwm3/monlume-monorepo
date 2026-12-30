@@ -7,6 +7,15 @@ export const LOCAL_IDENTITIES = {
   bob: 'local-bob-00001',
 } as const;
 
+/** `e2e-…` names are throwaway synthetic users, so every end-to-end run starts from its own empty account. */
+const E2E_IDENTITY = /^e2e-[a-z0-9-]{4,40}$/;
+
+export function localSubject(header: string): string | null {
+  const who = header.toLowerCase();
+  if (Object.hasOwn(LOCAL_IDENTITIES, who)) return LOCAL_IDENTITIES[who as keyof typeof LOCAL_IDENTITIES];
+  return E2E_IDENTITY.test(who) ? `local-${who}` : null;
+}
+
 export interface FakeClaims {
   sub: string;
   iss?: string | undefined;
