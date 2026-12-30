@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "results": [
+    {
+      "mutationId": "99999999-0000-4000-8000-000000000001",
+      "status": "conflict",
+      "kind": "balanceSnapshot",
+      "recordId": "69a02f3b-b009-4c0b-a2d0-a8ea64bd6386",
+      "error": {
+        "code": "VERSION_CONFLICT",
+        "message": "baseVersion does not match the server version"
+      },
+      "serverRecord": {
+        "kind": "balanceSnapshot",
+        "recordId": "69a02f3b-b009-4c0b-a2d0-a8ea64bd6386",
+        "version": 1,
+        "deleted": false,
+        "data": {
+          "accountId": "6d4b3e03-f97d-4884-8259-5e7ef2166fa5",
+          "balanceMinor": "28500000",
+          "currency": "INR",
+          "balanceType": "ledger",
+          "asOf": "2026-12-30T12:00:00Z",
+          "source": "manual"
+        },
+        "revision": 2,
+        "updatedAt": "2026-12-30T12:00:00.000Z"
+      }
+    }
+  ],
+  "highWaterRevision": 13
+}

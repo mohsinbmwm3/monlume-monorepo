@@ -1,0 +1,359 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  MonLume backend foundation (PROPOSED, NOT DEPLOYED). HTTP API + Cognito JWT authorizer +
+  one modular Lambda + two DynamoDB tables. No VPC, NAT, provisioned capacity, Function URL or idle servers.
+  Do not deploy without explicit owner approval (docs/DEPLOYMENT.md).
+
+Parameters:
+  Stage:
+    Type: String
+    AllowedValues: [dev, prod]
+    Default: dev
+  CallbackUrls:
+    Type: CommaDelimitedList
+    Description: Exact native-app callback URI(s), e.g. monlume://auth/callback
+  LogoutUrls:
+    Type: CommaDelimitedList
+    Description: Exact native-app sign-out URI(s)
+  AlertEmail:
+    Type: String
+    Description: Receives alarm and budget notifications (placeholder; no default on purpose)
+  MonthlyBudgetUsd:
+    Type: Number
+    Default: 10
+    Description: Budget alert threshold. A monitor, not a spending cap.
+  LogRetentionDays:
+    Type: Number
+    Default: 14
+    AllowedValues: [1, 3, 5, 7, 14, 30, 60, 90]
+  ReservedConcurrency:
+    Type: Number
+    Default: 5
+    Description: Low cap for dev cost/abuse control; measure then adjust.
+  CursorKeyParameterName:
+    Type: String
+    Default: /monlume/dev/cursor-signing-key
+    Description: Name of a pre-created SSM SecureString holding a base64 32-byte key. The value never appears in this template.
+
+Conditions:
+  IsProd: !Equals [!Ref Stage, prod]
+
+Globals:
+  Function:
+    Runtime: nodejs24.x
+    Architectures: [arm64]
+    MemorySize: 512
+    Timeout: 15
+
+Resources:
+  # ---------------- Identity ----------------
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      UserPoolName: !Sub monlume-${Stage}
+      DeletionProtection: !If [IsProd, ACTIVE, INACTIVE]
+      UsernameAttributes: [email]
+      AutoVerifiedAttributes: [email]
+      MfaConfiguration: OPTIONAL
+      EnabledMfas: [SOFTWARE_TOKEN_MFA]
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - { Name: verified_email, Priority: 1 }
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 12
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: false
+          TemporaryPasswordValidityDays: 3
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: false
+
+  UserPoolResourceServer:
+    Type: AWS::Cognito::UserPoolResourceServer
+    Properties:
+      UserPoolId: !Ref UserPool
+      Identifier: monlume
+      Name: MonLume API
+      Scopes:
+        - { ScopeName: read, ScopeDescription: Read own data }
+        - { ScopeName: write, ScopeDescription: Write own data and manage the account }
+
+  # Public mobile client: no secret, code flow + PKCE (public clients must use PKCE), short token lifetimes.
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    DependsOn: UserPoolResourceServer
+    Properties:
+      UserPoolId: !Ref UserPool
+      ClientName: !Sub monlume-mobile-${Stage}
+      GenerateSecret: false
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [code]
+      AllowedOAuthScopes: [monlume/read, monlume/write]
+      CallbackURLs: !Ref CallbackUrls
+      LogoutURLs: !Ref LogoutUrls
+      SupportedIdentityProviders: [COGNITO] # Google/Apple added via configuration later; no real provider credentials here
+      ExplicitAuthFlows: [ALLOW_REFRESH_TOKEN_AUTH]
+      PreventUserExistenceErrors: ENABLED
+      EnableTokenRevocation: true
+      AccessTokenValidity: 15
+      IdTokenValidity: 15
+      RefreshTokenValidity: 30
+      TokenValidityUnits: { AccessToken: minutes, IdToken: minutes, RefreshToken: days }
+
+  UserPoolDomain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      UserPoolId: !Ref UserPool
+      Domain: !Sub monlume-${Stage}-${AWS::AccountId}
+
+  # ---------------- Data ----------------
+  DataTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain # IaC stack deletion must never silently discard user data
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: !Sub monlume-${Stage}-data
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: PK, AttributeType: S }
+        - { AttributeName: SK, AttributeType: S }
+      KeySchema:
+        - { AttributeName: PK, KeyType: HASH }
+        - { AttributeName: SK, KeyType: RANGE }
+      SSESpecification: { SSEEnabled: true } # AWS-managed KMS key; customer-managed key evaluated in docs/DEPLOYMENT.md
+      PointInTimeRecoverySpecification: { PointInTimeRecoveryEnabled: true }
+      DeletionProtectionEnabled: !If [IsProd, true, false]
+
+  OpsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub monlume-${Stage}-ops
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: PK, AttributeType: S }
+        - { AttributeName: SK, AttributeType: S }
+      KeySchema:
+        - { AttributeName: PK, KeyType: HASH }
+        - { AttributeName: SK, KeyType: RANGE }
+      TimeToLiveSpecification: { AttributeName: ttl, Enabled: true }
+      SSESpecification: { SSEEnabled: true }
+
+  # ---------------- Compute ----------------
+  ApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /monlume/${Stage}/api-lambda
+      RetentionInDays: !Ref LogRetentionDays
+
+  AccessLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /monlume/${Stage}/http-api-access
+      RetentionInDays: !Ref LogRetentionDays
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Format: esm
+        Target: es2023
+        Minify: false
+        Sourcemap: false
+        EntryPoints: [src/handler.ts]
+        OutExtension: [.js=.mjs]
+        Banner: ["import { createRequire } from 'module'; const require = createRequire(import.meta.url);"]
+    Properties:
+      FunctionName: !Sub monlume-${Stage}-api
+      CodeUri: .
+      Handler: handler.handler
+      ReservedConcurrentExecutions: !Ref ReservedConcurrency
+      LoggingConfig:
+        LogFormat: JSON
+        LogGroup: !Ref ApiLogGroup
+      Environment:
+        Variables:
+          MONLUME_STAGE: !Ref Stage
+          COGNITO_ISSUER: !Sub https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPool}
+          COGNITO_APP_CLIENT_ID: !Ref UserPoolClient
+          DATA_TABLE: !Ref DataTable
+          OPS_TABLE: !Ref OpsTable
+          CURSOR_KEY_PARAM: !Ref CursorKeyParameterName
+          # Intentionally absent: any local-auth flag. The handler refuses to start if one is set.
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Sid: WriteOwnLogs
+              Effect: Allow
+              Action: [logs:CreateLogStream, logs:PutLogEvents]
+              Resource: !Sub ${ApiLogGroup.Arn}:*
+            - Sid: DataAndOpsTables
+              Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:Query]
+              Resource:
+                - !GetAtt DataTable.Arn
+                - !GetAtt OpsTable.Arn
+            - Sid: ReadCursorKeyOnly
+              Effect: Allow
+              Action: [ssm:GetParameter]
+              Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${CursorKeyParameterName}
+      Events:
+        Health:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Method: GET, Path: /health, Auth: { Authorizer: NONE } }
+        Me:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Method: GET, Path: /v1/me, Auth: { Authorizer: CognitoJwt, AuthorizationScopes: [monlume/read] } }
+        SyncPush:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Method: POST, Path: /v1/sync/push, Auth: { Authorizer: CognitoJwt, AuthorizationScopes: [monlume/write] } }
+        SyncPull:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Method: GET, Path: /v1/sync/pull, Auth: { Authorizer: CognitoJwt, AuthorizationScopes: [monlume/read] } }
+        Overview:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Method: GET, Path: /v1/overview, Auth: { Authorizer: CognitoJwt, AuthorizationScopes: [monlume/read] } }
+        AuditCharges:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Method: GET, Path: /v1/audit/charges, Auth: { Authorizer: CognitoJwt, AuthorizationScopes: [monlume/read] } }
+        PlanPreview:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Method: POST, Path: /v1/plan/preview, Auth: { Authorizer: CognitoJwt, AuthorizationScopes: [monlume/read] } }
+        AccountExport:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Method: POST, Path: /v1/account/export, Auth: { Authorizer: CognitoJwt, AuthorizationScopes: [monlume/write] } }
+        AccountDelete:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Method: DELETE, Path: /v1/account, Auth: { Authorizer: CognitoJwt, AuthorizationScopes: [monlume/write] } }
+
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: $default # URL has no stage prefix; dev/prod are separate stacks
+      # No CorsConfiguration on purpose: CORS is disabled; native clients do not need it.
+      Auth:
+        DefaultAuthorizer: CognitoJwt
+        Authorizers:
+          CognitoJwt:
+            IdentitySource: $request.header.Authorization
+            JwtConfiguration:
+              issuer: !Sub https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPool}
+              audience: [!Ref UserPoolClient] # matched against the access token's client_id claim
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 20
+        ThrottlingRateLimit: 10
+      AccessLogSettings:
+        DestinationArn: !GetAtt AccessLogGroup.Arn
+        # Allowlisted operational fields only: no IP, no headers, no query string, no body, no auth data.
+        Format: '{"requestId":"$context.requestId","routeKey":"$context.routeKey","status":"$context.status","latencyMs":"$context.responseLatency","integrationStatus":"$context.integrationStatus","authorizerError":"$context.authorizer.error"}'
+
+  # ---------------- Monitoring ----------------
+  AlertTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      Subscription:
+        - { Protocol: email, Endpoint: !Ref AlertEmail }
+
+  LambdaErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: API Lambda errors
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions: [{ Name: FunctionName, Value: !Ref ApiFunction }]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 3
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+
+  LambdaThrottlesAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: API Lambda throttled (reserved concurrency reached; possible abuse or undersizing)
+      Namespace: AWS/Lambda
+      MetricName: Throttles
+      Dimensions: [{ Name: FunctionName, Value: !Ref ApiFunction }]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+
+  Api5xxAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: HTTP API 5xx responses
+      Namespace: AWS/ApiGateway
+      MetricName: 5xx
+      Dimensions: [{ Name: ApiId, Value: !Ref HttpApi }]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+
+  Api4xxSpikeAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Spike of 4xx (auth failures, scanning, suspicious traffic)
+      Namespace: AWS/ApiGateway
+      MetricName: 4xx
+      Dimensions: [{ Name: ApiId, Value: !Ref HttpApi }]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 200
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+
+  DynamoThrottleAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: DynamoDB throttled requests on the data table
+      Namespace: AWS/DynamoDB
+      MetricName: ThrottledRequests
+      Dimensions: [{ Name: TableName, Value: !Ref DataTable }]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+
+  CostBudget:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        BudgetName: !Sub monlume-${Stage}-monthly
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit: { Amount: !Ref MonthlyBudgetUsd, Unit: USD }
+      NotificationsWithSubscribers:
+        - Notification: { NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 80, ThresholdType: PERCENTAGE }
+          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref AlertEmail }]
+        - Notification: { NotificationType: FORECASTED, ComparisonOperator: GREATER_THAN, Threshold: 100, ThresholdType: PERCENTAGE }
+          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref AlertEmail }]
+
+Outputs:
+  ApiBaseUrl:
+    Value: !Sub https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com
+  CognitoIssuer:
+    Value: !Sub https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPool}
+  UserPoolClientId:
+    Value: !Ref UserPoolClient
+  HostedUiDomain:
+    Value: !Sub https://monlume-${Stage}-${AWS::AccountId}.auth.${AWS::Region}.amazoncognito.com

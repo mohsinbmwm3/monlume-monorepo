@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "mutations": [
+    {
+      "mutationId": "00000000-0000-4000-8000-000000000001",
+      "kind": "bankAccount",
+      "recordId": "6d4b3e03-f97d-4884-8259-5e7ef2166fa5",
+      "baseVersion": 0,
+      "operation": "upsert",
+      "data": {
+        "institutionName": "Demo Bank",
+        "displayName": "Everyday account",
+        "lastFour": "0000",
+        "currency": "INR",
+        "accountType": "savings"
+      }
+    },
+    {
+      "mutationId": "00000000-0000-4000-8000-000000000002",
+      "kind": "balanceSnapshot",
+      "recordId": "69a02f3b-b009-4c0b-a2d0-a8ea64bd6386",
+      "baseVersion": 0,
+      "operation": "upsert",
+      "data": {
+        "accountId": "6d4b3e03-f97d-4884-8259-5e7ef2166fa5",
+        "balanceMinor": "28500000",
+        "currency": "INR",
+        "balanceType": "ledger",
+        "asOf": "2026-12-30T12:00:00Z",
+        "source": "manual"
+      }
+    }
+  ]
+}

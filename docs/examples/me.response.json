@@ -1,0 +1,25 @@
+{
+  "user": {
+    "userId": "test-alice-0001",
+    "status": "active",
+    "createdAt": "2026-12-30T12:00:00.000Z"
+  },
+  "capabilities": {
+    "sync": true,
+    "overview": true,
+    "auditCharges": true,
+    "planPreview": false,
+    "accountExport": false,
+    "accountDeletion": true
+  },
+  "schemaVersion": 1,
+  "supportedSchemaVersions": [
+    1
+  ],
+  "limits": {
+    "maxMutationsPerBatch": 25,
+    "maxRequestBytes": 131072,
+    "maxPageSize": 100,
+    "maxRecords": 5000
+  }
+}
