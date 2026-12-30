@@ -1,9 +1,12 @@
 # Copy to samconfig.toml (git-ignored). Do NOT deploy without owner approval (see docs/DEPLOYMENT.md).
+# Use scripts/deploy-dev.sh, which verifies the AWS identity first and refuses any other account.
 version = 0.1
 [dev.deploy.parameters]
 stack_name = "monlume-dev"
-region = "ap-south-1"
-resolve_s3 = true
+region = "us-east-1"
+s3_bucket = "REPLACE-with-bootstrap-output-ArtifactBucketName"
+s3_prefix = "monlume-dev"
+role_arn = "REPLACE-with-bootstrap-output-CloudFormationExecutionRoleArn"
 capabilities = "CAPABILITY_IAM"
 confirm_changeset = true
-parameter_overrides = "Stage=dev CallbackUrls=monlume://auth/callback LogoutUrls=monlume://auth/logout"
+parameter_overrides = "Stage=dev CallbackUrls=monlume://auth/callback LogoutUrls=monlume://auth/logout MonthlyBudget=10 BudgetCurrency=USD AlertEmail=REPLACE"

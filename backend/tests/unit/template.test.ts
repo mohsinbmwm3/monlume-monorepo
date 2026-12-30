@@ -52,7 +52,7 @@ describe('template.yaml guardrails', () => {
     const c = res.UserPoolClient.Properties;
     expect(c.GenerateSecret).toBe(false);
     expect(c.AllowedOAuthFlows).toEqual(['code']);
-    expect(c.AllowedOAuthScopes).toEqual(['monlume/read', 'monlume/write', 'monlume/export', 'monlume/account-delete']);
+    expect(c.AllowedOAuthScopes).toEqual(['openid', 'monlume/read', 'monlume/write', 'monlume/export', 'monlume/account-delete']);
     expect(c.EnableTokenRevocation).toBe(true);
     expect(c.PreventUserExistenceErrors).toBe('ENABLED');
     expect(c.TokenValidityUnits.AccessToken).toBe('minutes');
@@ -60,7 +60,10 @@ describe('template.yaml guardrails', () => {
     expect(c.IdTokenValidity).toBeLessThanOrEqual(10);
     expect(c.RefreshTokenRotation).toEqual({ Feature: 'ENABLED', RetryGracePeriodSeconds: 10 });
     expect(c.AllowedOAuthFlows).not.toContain('implicit');
-    expect(c.ExplicitAuthFlows).toEqual(['ALLOW_REFRESH_TOKEN_AUTH']); // no password/SRP flows on the client
+    // Rotation is incompatible with ALLOW_REFRESH_TOKEN_AUTH; refresh uses the OAuth token endpoint. No password/SRP flows.
+    expect(c.ExplicitAuthFlows).toEqual([]);
+    expect(res.UserPool.Properties.UserPoolTier).toBe('ESSENTIALS');
+    expect(res.UserPool.Properties.AdminCreateUserConfig.AllowAdminCreateUserOnly).toBe(true); // invite-only, no self sign-up
   });
   it('data table: on-demand, encrypted, PITR, retained on stack deletion; ops table has TTL', () => {
     const d = res.DataTable;
@@ -75,7 +78,10 @@ describe('template.yaml guardrails', () => {
   });
   it('throttles the gateway, bounds Lambda, caps retention, and defines alarms and a budget', () => {
     expect(res.HttpApi.Properties.DefaultRouteSettings.ThrottlingRateLimit).toBeLessThanOrEqual(50);
-    expect(res.ApiFunction.Properties.ReservedConcurrentExecutions).toBeDefined();
+    expect(JSON.stringify(res.ApiFunction.Properties.ReservedConcurrentExecutions)).toContain('UseReservedConcurrency');
+    expect(JSON.stringify(res.PurgeFunction.Properties.ReservedConcurrentExecutions)).toContain('UseReservedConcurrency');
+    expect(tpl.Parameters.BudgetCurrency.AllowedValues).toEqual(['USD']);
+    expect(tpl.Parameters.MonthlyBudget.Default).toBeLessThanOrEqual(25);
     expect(tpl.Globals.Function.Timeout).toBeLessThanOrEqual(15);
     expect(tpl.Globals.Function.MemorySize).toBe(512);
     expect(ofType('AWS::CloudWatch::Alarm').length).toBeGreaterThanOrEqual(4);

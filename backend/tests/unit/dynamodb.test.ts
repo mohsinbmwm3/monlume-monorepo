@@ -10,7 +10,7 @@ import { ContentionError, IdempotencyExistsError, QuotaExceededError, VersionCon
  * DynamoDB semantics: DynamoDB Local was not available in this environment (see docs/ARCHITECTURE.md).
  */
 const ddb = mockClient(DynamoDBDocumentClient);
-const repo = new DynamoRepository(DynamoDBDocumentClient.from(new DynamoDBClient({ region: 'ap-south-1' })), { data: 'data-t', ops: 'ops-t' });
+const repo = new DynamoRepository(DynamoDBDocumentClient.from(new DynamoDBClient({ region: 'us-east-1' })), { data: 'data-t', ops: 'ops-t' });
 const SUB = 'test-alice-0001';
 
 const input = (over: Partial<CommitInput> = {}): CommitInput => ({

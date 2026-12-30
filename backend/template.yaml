@@ -21,13 +21,13 @@ Parameters:
     Description: Receives alarm and budget notifications (placeholder; no default on purpose)
   MonthlyBudget:
     Type: Number
-    Default: 500
-    Description: Budget alert threshold in BudgetCurrency (provisional INR 500). A monitor, not a spending cap.
+    Default: 10
+    Description: Budget alert threshold in BudgetCurrency. A monitor, not a spending cap. The owner confirms amount and currency before deploy.
   BudgetCurrency:
     Type: String
-    Default: INR
-    AllowedValues: [INR, USD]
-    Description: AWS Budgets supports a budget currency per account/payer; verify INR is accepted by the target account before deploying, otherwise use USD (about 6).
+    Default: USD
+    AllowedValues: [USD]
+    Description: A budget must use the account's billing currency. A personal account billed in USD uses USD. The earlier INR 500 placeholder is NOT interpreted as USD 500.
   LogRetentionDays:
     Type: Number
     Default: 14
@@ -35,7 +35,12 @@ Parameters:
   ReservedConcurrency:
     Type: Number
     Default: 5
-    Description: Low cap for dev cost/abuse control; measure then adjust.
+    MinValue: 0
+    Description: Reserved concurrency for the API Lambda (abuse and cost control). 0 disables it. Lambda requires the account to keep at least 100 unreserved, so a new account with a low quota cannot use it (see docs/DEPLOYMENT.md preflight). The purge Lambda reserves 1 when this is above 0.
+  RoleBoundaryArn:
+    Type: String
+    Default: ''
+    Description: Optional IAM permissions boundary for the Lambda execution roles (from infra/bootstrap.yaml output LambdaRoleBoundaryArn). Required when deploying through the scoped CloudFormation execution role.
   CursorKeyParameterName:
     Type: String
     Default: /monlume/dev/cursor-signing-key
@@ -43,6 +48,8 @@ Parameters:
 
 Conditions:
   IsProd: !Equals [!Ref Stage, prod]
+  HasBoundary: !Not [!Equals [!Ref RoleBoundaryArn, '']]
+  UseReservedConcurrency: !Not [!Equals [!Ref ReservedConcurrency, 0]]
 
 Globals:
   Function:
@@ -60,6 +67,7 @@ Resources:
     Properties:
       UserPoolName: !Sub monlume-${Stage}
       DeletionProtection: !If [IsProd, ACTIVE, INACTIVE]
+      UserPoolTier: ESSENTIALS # refresh token rotation requires Essentials or Plus
       UsernameAttributes: [email]
       AutoVerifiedAttributes: [email]
       MfaConfiguration: OPTIONAL
@@ -76,7 +84,7 @@ Resources:
           RequireSymbols: false
           TemporaryPasswordValidityDays: 3
       AdminCreateUserConfig:
-        AllowAdminCreateUserOnly: false
+        AllowAdminCreateUserOnly: true # invite-only: no self sign-up; test users are created by the owner (docs/DEPLOYMENT.md)
 
   UserPoolResourceServer:
     Type: AWS::Cognito::UserPoolResourceServer
@@ -100,11 +108,13 @@ Resources:
       GenerateSecret: false
       AllowedOAuthFlowsUserPoolClient: true
       AllowedOAuthFlows: [code]
-      AllowedOAuthScopes: [monlume/read, monlume/write, monlume/export, monlume/account-delete]
+      AllowedOAuthScopes: [openid, monlume/read, monlume/write, monlume/export, monlume/account-delete]
       CallbackURLs: !Ref CallbackUrls
       LogoutURLs: !Ref LogoutUrls
       SupportedIdentityProviders: [COGNITO] # Google/Apple added via configuration later; no real provider credentials here
-      ExplicitAuthFlows: [ALLOW_REFRESH_TOKEN_AUTH]
+      # Refresh token rotation is not compatible with the ALLOW_REFRESH_TOKEN_AUTH flow. Refresh goes through the OAuth
+      # token endpoint (grant_type=refresh_token) or GetTokensFromRefreshToken. No password or SRP flow is enabled.
+      ExplicitAuthFlows: []
       PreventUserExistenceErrors: ENABLED
       EnableTokenRevocation: true
       RefreshTokenRotation: { Feature: ENABLED, RetryGracePeriodSeconds: 10 }
@@ -188,9 +198,10 @@ Resources:
         Banner: ["js=import { createRequire } from 'module'; const require = createRequire(import.meta.url);"]
     Properties:
       FunctionName: !Sub monlume-${Stage}-api
+      PermissionsBoundary: !If [HasBoundary, !Ref RoleBoundaryArn, !Ref 'AWS::NoValue']
       CodeUri: .
       Handler: handler.handler
-      ReservedConcurrentExecutions: !Ref ReservedConcurrency
+      ReservedConcurrentExecutions: !If [UseReservedConcurrency, !Ref ReservedConcurrency, !Ref 'AWS::NoValue']
       LoggingConfig:
         LogFormat: JSON
         LogGroup: !Ref ApiLogGroup
@@ -289,10 +300,11 @@ Resources:
         Banner: ["js=import { createRequire } from 'module'; const require = createRequire(import.meta.url);"]
     Properties:
       FunctionName: !Sub monlume-${Stage}-purge
+      PermissionsBoundary: !If [HasBoundary, !Ref RoleBoundaryArn, !Ref 'AWS::NoValue']
       CodeUri: .
       Handler: purge-handler.handler
       Timeout: 120
-      ReservedConcurrentExecutions: 1
+      ReservedConcurrentExecutions: !If [UseReservedConcurrency, 1, !Ref 'AWS::NoValue']
       LoggingConfig:
         LogFormat: JSON
         LogGroup: !Ref PurgeLogGroup
@@ -449,7 +461,11 @@ Resources:
         TimeUnit: MONTHLY
         BudgetLimit: { Amount: !Ref MonthlyBudget, Unit: !Ref BudgetCurrency }
       NotificationsWithSubscribers:
+        - Notification: { NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 50, ThresholdType: PERCENTAGE }
+          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref AlertEmail }]
         - Notification: { NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 80, ThresholdType: PERCENTAGE }
+          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref AlertEmail }]
+        - Notification: { NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 100, ThresholdType: PERCENTAGE }
           Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref AlertEmail }]
         - Notification: { NotificationType: FORECASTED, ComparisonOperator: GREATER_THAN, Threshold: 100, ThresholdType: PERCENTAGE }
           Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref AlertEmail }]
@@ -459,7 +475,11 @@ Outputs:
     Value: !Sub https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com
   CognitoIssuer:
     Value: !Sub https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPool}
+  UserPoolId:
+    Value: !Ref UserPool
   UserPoolClientId:
     Value: !Ref UserPoolClient
+  CursorKeyParameter:
+    Value: !Ref CursorKeyParameterName
   HostedUiDomain:
     Value: !Sub https://monlume-${Stage}-${AWS::AccountId}.auth.${AWS::Region}.amazoncognito.com

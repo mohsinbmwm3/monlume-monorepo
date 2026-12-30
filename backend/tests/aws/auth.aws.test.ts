@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 /**
  * REAL AWS verification. Skipped unless these are set, and never run by `npm test` in CI:
- *   MONLUME_AWS_API_URL        base URL of a deployed dev stack, e.g. https://abc.execute-api.ap-south-1.amazonaws.com
+ *   MONLUME_AWS_API_URL        base URL of a deployed dev stack, e.g. https://abc.execute-api.us-east-1.amazonaws.com
  *   MONLUME_AWS_ACCESS_TOKEN   access token of a synthetic test user (scopes read+write only)
  *   MONLUME_AWS_ID_TOKEN       ID token of the same user
  *   MONLUME_AWS_EXPIRED_TOKEN  an expired access token (optional)

@@ -26,8 +26,10 @@ Milestone C additions: 265 tests pass (route authorization inventory, scope sepa
 - [ ] A single full-suite run against moto. Sustained load made the sandbox moto server die, so files ran one at a time with a fresh server.
 - [ ] Real Cognito, authorizer and scope behaviour
 - [ ] Purge, export, wipe and alarms on AWS
-- [ ] INR budget accepted by AWS Budgets in ap-south-1 (otherwise set `BudgetCurrency=USD`)
-- [ ] `nodejs24.x` available in ap-south-1
+- [ ] Budget amount and USD currency confirmed by the owner
+- [ ] `nodejs24.x` available in us-east-1 (change set creation will show)
+- [ ] Hosted-UI sign-in works with an empty `ExplicitAuthFlows` list
+- [ ] Lambda account limits allow reserved concurrency (else `ReservedConcurrency=0`)
 - [ ] iOS adapter built and run against the contract
 
 ## Owner decisions
@@ -41,7 +43,7 @@ Milestone C additions: 265 tests pass (route authorization inventory, scope sepa
 
 ## Provisional settings applied
 
-Region ap-south-1; budget 500 per month (currency parameter); callback `monlume://auth/callback`; Cognito only; Google and Apple deferred; 90-day idempotency; 14-day log retention; no CMK.
+Region us-east-1; budget threshold in USD (amount to be confirmed; the earlier INR 500 placeholder is not reinterpreted); callback `monlume://auth/callback`; Cognito only; Google and Apple deferred; 90-day idempotency; 14-day log retention; no CMK.
 
 ## Pre-deploy steps
 
