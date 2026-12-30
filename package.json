@@ -19,6 +19,7 @@
     "audit": "npm audit --omit=dev",
     "gen:openapi": "tsx scripts/gen-openapi.ts",
     "gen:examples": "tsx scripts/gen-examples.ts",
+    "gen:authz": "tsx scripts/gen-authz.ts",
     "test:ddb": "bash scripts/ddb-test.sh",
     "secrets:scan": "node scripts/scan-secrets.mjs",
     "check": "npm run typecheck && npm run lint && npm test && npm run secrets:scan"

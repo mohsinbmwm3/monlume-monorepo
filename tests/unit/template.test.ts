@@ -52,10 +52,14 @@ describe('template.yaml guardrails', () => {
     const c = res.UserPoolClient.Properties;
     expect(c.GenerateSecret).toBe(false);
     expect(c.AllowedOAuthFlows).toEqual(['code']);
-    expect(c.AllowedOAuthScopes).toEqual(['monlume/read', 'monlume/write']);
+    expect(c.AllowedOAuthScopes).toEqual(['monlume/read', 'monlume/write', 'monlume/export', 'monlume/account-delete']);
     expect(c.EnableTokenRevocation).toBe(true);
     expect(c.PreventUserExistenceErrors).toBe('ENABLED');
-    expect(c.AccessTokenValidity).toBeLessThanOrEqual(60);
+    expect(c.TokenValidityUnits.AccessToken).toBe('minutes');
+    expect(c.AccessTokenValidity).toBeLessThanOrEqual(10);
+    expect(c.IdTokenValidity).toBeLessThanOrEqual(10);
+    expect(c.RefreshTokenRotation).toEqual({ Feature: 'ENABLED', RetryGracePeriodSeconds: 10 });
+    expect(c.AllowedOAuthFlows).not.toContain('implicit');
     expect(c.ExplicitAuthFlows).toEqual(['ALLOW_REFRESH_TOKEN_AUTH']); // no password/SRP flows on the client
   });
   it('data table: on-demand, encrypted, PITR, retained on stack deletion; ops table has TTL', () => {

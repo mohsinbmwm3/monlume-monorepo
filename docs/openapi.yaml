@@ -24,7 +24,8 @@ info:
 
     - Retries: `GET` is safe to retry. `POST /v1/sync/push` is safe to retry with the same
       `mutationId`s (idempotent). 429/5xx: retry with exponential backoff and jitter.
-    - Scopes: `monlume/read`, `monlume/write`. They are separate; a write token does not read.
+    - Scopes: `monlume/read`, `monlume/write`, `monlume/export`, `monlume/account-delete`. They are separate; a write token does not read,
+    and export and deletion also need a recent interactive sign-in.
 
     - Not-yet-implemented endpoints return **501** with `NOT_IMPLEMENTED`; they never return mock success.
 servers:
@@ -317,11 +318,11 @@ paths:
         - account
       operationId: requestExport
       summary: Create a data export (ready immediately; paged download)
-      description: Needs write scope and auth_time within 5 minutes. Max 3 per day. Valid 24 hours. Download with GET
+      description: Needs monlume/export and auth_time within 5 minutes. Max 3 per day. Valid 24 hours. Download with GET
         /v1/account/export/{exportId}. No files, buckets or URLs are used; every page needs a valid token.
-      security: &a1
+      security:
         - cognito:
-            - monlume/write
+            - monlume/export
       responses:
         "201":
           description: Created
@@ -347,13 +348,13 @@ paths:
         - account
       operationId: deleteAccount
       summary: Request account deletion (access freeze is immediate)
-      description: "Requires monlume/write and auth_time within 5 minutes (else 403 REAUTH_REQUIRED). Access is frozen at once: every other
-        endpoint returns 403 ACCOUNT_FROZEN even if the token has not expired. Idempotent. A scheduled purge worker removes the data
+      description: "Requires monlume/account-delete and auth_time within 5 minutes (else 403 REAUTH_REQUIRED). Access is frozen at once: every
+        other endpoint returns 403 ACCOUNT_FROZEN even if the token has not expired. Idempotent. A scheduled purge worker removes the data
         (retried with backoff); backups expire per the retention policy; only a minimal deleted marker remains so a stale token cannot
         revive the account."
       security:
         - cognito:
-            - monlume/write
+            - monlume/account-delete
       responses:
         "202":
           description: Deletion requested
@@ -374,7 +375,9 @@ paths:
       description: MonLume works fully on-device without an account. A new account holds no financial data and every sync/insight route returns
         403 SYNC_NOT_ENABLED until the user explicitly enables sync here with the current consentVersion (see /v1/me
         sync.requiredConsentVersion). Disabling stops push/pull at once but keeps the cloud copy until DELETE /v1/sync/data.
-      security: *a1
+      security:
+        - cognito:
+            - monlume/write
       requestBody:
         required: true
         content:
@@ -408,7 +411,9 @@ paths:
       summary: Delete the cloud copy of my data (keeps the account)
       description: Needs auth_time within 5 minutes. Sync is disabled immediately; a background worker removes records, history and idempotency
         rows (retried with backoff) and increments the sync epoch so every old cursor gets 410 RESYNC_REQUIRED. On-device data is untouched.
-      security: *a1
+      security:
+        - cognito:
+            - monlume/write
       responses:
         "202":
           description: Accepted
@@ -428,17 +433,17 @@ paths:
       summary: Full-resync snapshot (live records, paged)
       description: Use after 410 RESYNC_REQUIRED or on a new device. Page until hasMore is false, replace the local server mirror, then call GET
         /v1/sync/pull with resumeCursor. Writes racing with the snapshot are delivered by that pull; apply changes idempotently by version.
-      security: &a2
+      security: &a1
         - cognito:
             - monlume/read
       parameters:
-        - &a6
+        - &a5
           name: cursor
           in: query
           schema:
             type: string
             maxLength: 400
-        - &a7
+        - &a6
           name: limit
           in: query
           schema:
@@ -472,21 +477,21 @@ paths:
       summary: Statement reconciliation (iOS contract 5.1)
       description: Computed closing vs printed closing, continuity, missing months and estimated lines per statement. Differences are reported,
         never repaired.
-      security: *a2
+      security: *a1
       parameters:
-        - &a3
+        - &a2
           name: cardId
           in: query
           schema:
             $ref: "#/components/schemas/OpaqueId"
-        - &a4
+        - &a3
           name: from
           in: query
           description: Inclusive statement period-end date; omit for lifetime
           schema:
             type: string
             format: date
-        - &a5
+        - &a4
           name: to
           in: query
           description: Inclusive
@@ -518,11 +523,11 @@ paths:
       summary: Cost of credit (iOS contract 5.2-5.3)
       description: "Billed interest, fees and taxes minus reversals over de-duplicated statement lines, attributed to the statement period (not
         the transaction date). Billed is not paid. INR only: other currencies are listed in excludedCurrencies and never summed."
-      security: *a2
+      security: *a1
       parameters:
+        - *a2
         - *a3
         - *a4
-        - *a5
         - name: groupBy
           in: query
           schema:
@@ -556,15 +561,17 @@ paths:
       operationId: getExportPage
       summary: Download one page of an export
       description: Live read of non-deleted records in stable order; manifest.consistency is "live". Tombstones are not exported.
-      security: *a2
+      security:
+        - cognito:
+            - monlume/export
       parameters:
         - name: exportId
           in: path
           required: true
           schema:
             type: string
+        - *a5
         - *a6
-        - *a7
       responses:
         "200":
           description: OK
@@ -602,7 +609,9 @@ components:
           tokenUrl: https://REPLACE.auth.ap-south-1.amazoncognito.com/oauth2/token
           scopes:
             monlume/read: Read own data
-            monlume/write: Write own data and manage the account
+            monlume/write: Write own data and manage sync
+            monlume/export: Export own data (step-up sign-in)
+            monlume/account-delete: Delete the account (step-up sign-in)
   responses:
     BadRequest:
       description: Malformed or invalid request (BAD_REQUEST, VALIDATION_FAILED, UNSUPPORTED_SCHEMA_VERSION, INVALID_CURSOR)
@@ -1412,12 +1421,12 @@ components:
         - reversalsMinor
         - netMinor
       properties:
-        interestMinor: &a8
+        interestMinor: &a7
           $ref: "#/components/schemas/MinorAmount"
-        feesMinor: *a8
-        taxesMinor: *a8
-        reversalsMinor: *a8
-        netMinor: *a8
+        feesMinor: *a7
+        taxesMinor: *a7
+        reversalsMinor: *a7
+        netMinor: *a7
     ReconciliationResult:
       type: object
       required:
@@ -1446,9 +1455,9 @@ components:
             - missingStatement
             - continuityBreak
             - estimated
-        computedClosingMinor: *a8
-        printedClosingMinor: *a8
-        differenceMinor: *a8
+        computedClosingMinor: *a7
+        printedClosingMinor: *a7
+        differenceMinor: *a7
         openingDifferenceMinor:
           type:
             - string
@@ -1472,7 +1481,7 @@ components:
               - ESTIMATED_LINES
         totals:
           type: object
-          additionalProperties: *a8
+          additionalProperties: *a7
     Reconciliation:
       type: object
       required:
@@ -1517,9 +1526,9 @@ components:
             $ref: "#/components/schemas/Currency"
         charges:
           $ref: "#/components/schemas/Charges"
-        confirmedPaymentsMinor: *a8
-        outstandingMinor: *a8
-        futureEmiPrincipalMinor: *a8
+        confirmedPaymentsMinor: *a7
+        outstandingMinor: *a7
+        futureEmiPrincipalMinor: *a7
         futureEmiPrincipalComplete:
           type: boolean
           description: False when some card in scope has no known future EMI principal; the sum then covers known cards only.
@@ -1533,7 +1542,7 @@ components:
               type: integer
             unknownCards:
               type: integer
-        purchasesMinor: *a8
+        purchasesMinor: *a7
         byCard:
           type: array
           items:
@@ -1556,7 +1565,7 @@ components:
             properties:
               category:
                 type: string
-              amountMinor: *a8
+              amountMinor: *a7
               count:
                 type: integer
         byBucket:

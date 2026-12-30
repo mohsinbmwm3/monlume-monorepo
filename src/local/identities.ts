@@ -15,13 +15,14 @@ export interface FakeClaims {
   scope?: string | undefined;
   exp?: number | undefined;
   auth_time?: number | undefined;
+  iat?: number | undefined;
 }
 
 export function syntheticClaims(sub: string, now: Date, overrides: Partial<FakeClaims> = {}): Record<string, string> {
   const nowS = Math.floor(now.getTime() / 1000);
   const c: FakeClaims = {
     sub, iss: LOCAL_ISSUER, client_id: LOCAL_CLIENT_ID, token_use: 'access',
-    scope: 'monlume/read monlume/write', exp: nowS + 900, auth_time: nowS, ...overrides,
+    scope: 'monlume/read monlume/write monlume/export monlume/account-delete', exp: nowS + 900, auth_time: nowS, ...overrides,
   };
   return Object.fromEntries(Object.entries(c).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)]));
 }

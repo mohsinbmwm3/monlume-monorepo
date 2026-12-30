@@ -86,7 +86,9 @@ Resources:
       Name: MonLume API
       Scopes:
         - { ScopeName: read, ScopeDescription: Read own data }
-        - { ScopeName: write, ScopeDescription: Write own data and manage the account }
+        - { ScopeName: write, ScopeDescription: Write own data and manage sync }
+        - { ScopeName: export, ScopeDescription: Export own data (request only in a step-up sign-in) }
+        - { ScopeName: account-delete, ScopeDescription: Delete the account (request only in a step-up sign-in) }
 
   # Public mobile client: no secret, code flow + PKCE (public clients must use PKCE), short token lifetimes.
   UserPoolClient:
@@ -98,15 +100,16 @@ Resources:
       GenerateSecret: false
       AllowedOAuthFlowsUserPoolClient: true
       AllowedOAuthFlows: [code]
-      AllowedOAuthScopes: [monlume/read, monlume/write]
+      AllowedOAuthScopes: [monlume/read, monlume/write, monlume/export, monlume/account-delete]
       CallbackURLs: !Ref CallbackUrls
       LogoutURLs: !Ref LogoutUrls
       SupportedIdentityProviders: [COGNITO] # Google/Apple added via configuration later; no real provider credentials here
       ExplicitAuthFlows: [ALLOW_REFRESH_TOKEN_AUTH]
       PreventUserExistenceErrors: ENABLED
       EnableTokenRevocation: true
-      AccessTokenValidity: 15
-      IdTokenValidity: 15
+      RefreshTokenRotation: { Feature: ENABLED, RetryGracePeriodSeconds: 10 }
+      AccessTokenValidity: 10
+      IdTokenValidity: 10
       RefreshTokenValidity: 30
       TokenValidityUnits: { AccessToken: minutes, IdToken: minutes, RefreshToken: days }
 
@@ -241,7 +244,7 @@ Resources:
           Properties: { ApiId: !Ref HttpApi, Method: POST, Path: /v1/plan/preview, Auth: { Authorizer: CognitoJwt, AuthorizationScopes: [monlume/read] } }
         AccountExport:
           Type: HttpApi
-          Properties: { ApiId: !Ref HttpApi, Method: POST, Path: /v1/account/export, Auth: { Authorizer: CognitoJwt, AuthorizationScopes: [monlume/write] } }
+          Properties: { ApiId: !Ref HttpApi, Method: POST, Path: /v1/account/export, Auth: { Authorizer: CognitoJwt, AuthorizationScopes: [monlume/export] } }
         SyncConsent:
           Type: HttpApi
           Properties: { ApiId: !Ref HttpApi, Method: PUT, Path: /v1/sync/consent, Auth: { Authorizer: CognitoJwt, AuthorizationScopes: [monlume/write] } }
@@ -259,10 +262,10 @@ Resources:
           Properties: { ApiId: !Ref HttpApi, Method: GET, Path: /v1/cost-of-credit, Auth: { Authorizer: CognitoJwt, AuthorizationScopes: [monlume/read] } }
         AccountExportPage:
           Type: HttpApi
-          Properties: { ApiId: !Ref HttpApi, Method: GET, Path: '/v1/account/export/{exportId}', Auth: { Authorizer: CognitoJwt, AuthorizationScopes: [monlume/read] } }
+          Properties: { ApiId: !Ref HttpApi, Method: GET, Path: '/v1/account/export/{exportId}', Auth: { Authorizer: CognitoJwt, AuthorizationScopes: [monlume/export] } }
         AccountDelete:
           Type: HttpApi
-          Properties: { ApiId: !Ref HttpApi, Method: DELETE, Path: /v1/account, Auth: { Authorizer: CognitoJwt, AuthorizationScopes: [monlume/write] } }
+          Properties: { ApiId: !Ref HttpApi, Method: DELETE, Path: /v1/account, Auth: { Authorizer: CognitoJwt, AuthorizationScopes: [monlume/account-delete] } }
 
   PurgeLogGroup:
     Type: AWS::Logs::LogGroup

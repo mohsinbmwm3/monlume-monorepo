@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2 } from 'aws-lambda';
 import { z } from 'zod';
-import { SCOPE_READ, SCOPE_WRITE, authContextFromEvent, requireRecentAuth, requireScope, type AuthContext } from '../auth/context.js';
+import { SCOPE_ACCOUNT_DELETE, SCOPE_EXPORT, SCOPE_READ, SCOPE_WRITE, authContextFromEvent, requireRecentAuth, requireScope, type AuthContext } from '../auth/context.js';
 import type { AppConfig } from '../config/index.js';
 import { SUPPORTED_CURRENCIES } from '../domain/money.js';
 import { buildChargesAudit, buildCostOfCredit, buildOverview, buildReconciliation } from '../domain/overview.js';
@@ -41,6 +41,8 @@ interface Route {
   /** Needs cloud sync to be enabled (opt-in) for this account. */
   requiresSync?: boolean;
   allowFrozen?: boolean;
+  /** Needs a recent interactive sign-in (auth_time within the configured window). Enforced by the dispatcher. */
+  recentAuth?: boolean;
   handler: (c: RouteCtx) => Promise<{ status: number; body: unknown; counters?: { mutationCount?: number; changeCount?: number } }>;
 }
 
@@ -104,9 +106,8 @@ const routes: Route[] = [
     },
   },
   {
-    method: 'DELETE', path: '/v1/sync/data', scope: SCOPE_WRITE,
+    method: 'DELETE', path: '/v1/sync/data', scope: SCOPE_WRITE, recentAuth: true,
     async handler({ deps, auth }) {
-      requireRecentAuth(auth, deps.now(), deps.config.reauthMaxAgeSeconds);
       await requestCloudWipe(deps.repo, auth.subject, deps.now());
       return { status: 202, body: { status: 'wipe_pending', syncDisabled: true, message: 'Sync is off. Cloud data removal is queued; your on-device data is untouched. Backups expire per the retention policy.' } };
     },
@@ -187,9 +188,8 @@ const routes: Route[] = [
   },
   { method: 'POST', path: '/v1/plan/preview', scope: SCOPE_READ, handler: () => Promise.reject(Errors.notImplemented('Plan preview is not implemented yet')) },
   {
-    method: 'POST', path: '/v1/account/export', scope: SCOPE_WRITE,
+    method: 'POST', path: '/v1/account/export', scope: SCOPE_EXPORT, recentAuth: true,
     async handler({ deps, auth, meta }) {
-      requireRecentAuth(auth, deps.now(), deps.config.reauthMaxAgeSeconds);
       if (meta.purge !== null) throw new ApiError(409, 'WIPE_IN_PROGRESS', 'Cloud data removal is in progress');
       if (!(await deps.limiter.allow(auth.subject, `export-${dayKey(deps.now())}`, EXPORTS_PER_DAY, 2 * 86_400))) throw new ApiError(429, 'RATE_LIMITED', 'Export limit reached for today');
       const job = await createExport(deps.repo, auth.subject, meta, deps.now(), deps.newId ?? randomUUID);
@@ -197,21 +197,23 @@ const routes: Route[] = [
     },
   },
   {
-    method: 'GET', path: '/v1/account/export/{exportId}', scope: SCOPE_READ,
+    method: 'GET', path: '/v1/account/export/{exportId}', scope: SCOPE_EXPORT,
     async handler({ deps, auth, meta, event, params }) {
       const q = parseWith(exportQuery, query(event));
       return { status: 200, body: await exportPage(deps.repo, deps.config.cursorKey, auth.subject, meta, params.exportId!, q.cursor, pageLimit(q.limit, deps.config.limits.maxPageSize), deps.now()) };
     },
   },
   {
-    method: 'DELETE', path: '/v1/account', scope: SCOPE_WRITE, allowFrozen: true,
+    method: 'DELETE', path: '/v1/account', scope: SCOPE_ACCOUNT_DELETE, allowFrozen: true, recentAuth: true,
     async handler({ deps, auth }) {
-      requireRecentAuth(auth, deps.now(), deps.config.reauthMaxAgeSeconds);
       await requestDeletion(deps.repo, auth.subject, deps.now());
       return { status: 202, body: { status: 'deletion_pending', accessFrozen: true, message: 'Access is frozen. Data cleanup is queued and retried until it completes; backups expire per the retention policy.' } };
     },
   },
 ];
+
+/** Authorization policy of every route, for the inventory test and the generated matrix (docs/AUTHORIZATION_MATRIX.md). */
+export const ROUTE_POLICIES = routes.map((r) => ({ method: r.method, path: r.path, scope: r.scope, recentAuth: r.recentAuth === true, requiresSync: r.requiresSync === true, allowFrozen: r.allowFrozen === true }));
 
 const compiled = routes.map((r) => ({ r, re: new RegExp(`^${r.path.replace(/\{(\w+)\}/g, '(?<$1>[A-Za-z0-9][A-Za-z0-9._:-]{0,63})')}$`) }));
 function matchRoute(method: string, path: string): { route: Route; params: Record<string, string> } | null {
@@ -257,6 +259,7 @@ export function createApp(deps: Deps) {
         if (meta.status === 'deletion_pending' && route.allowFrozen !== true) throw new ApiError(403, 'ACCOUNT_FROZEN', 'Account is frozen pending deletion');
         if (route.requiresSync === true && meta.syncState !== 'enabled') throw new ApiError(403, 'SYNC_NOT_ENABLED', 'Cloud sync is not enabled; the app works fully on-device without it');
       }
+      if (route.recentAuth === true) requireRecentAuth(auth, deps.now(), deps.config.reauthMaxAgeSeconds);
       const out = await route.handler({ deps, auth, meta, event, params, requestId });
       counters = out.counters;
       response = jsonResponse(out.status, out.body, requestId);

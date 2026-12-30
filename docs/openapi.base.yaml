@@ -10,7 +10,7 @@ info:
     \ dates: `YYYY-MM-DD`.\n- Identity comes only from the verified access token. No request carries a user id.\n- Every authenticated response\
     \ is `Cache-Control: no-store`. CORS is disabled (native clients).\n- Errors are sanitized: `{ \"error\": { \"code\", \"message\", \"requestId\"\
     \ } }`.\n- Retries: `GET` is safe to retry. `POST /v1/sync/push` is safe to retry with the same\n  `mutationId`s (idempotent). 429/5xx: retry\
-    \ with exponential backoff and jitter.\n- Scopes: `monlume/read`, `monlume/write`. They are separate; a write token does not read.\n- Not-yet-implemented\
+    \ with exponential backoff and jitter.\n- Scopes: `monlume/read`, `monlume/write`, `monlume/export`, `monlume/account-delete`. They are separate; a write token does not read, and export and deletion also need a recent interactive sign-in.\n- Not-yet-implemented\
     \ endpoints return **501** with `NOT_IMPLEMENTED`; they never return mock success.\n"
 servers:
 - url: http://127.0.0.1:8787
@@ -311,11 +311,11 @@ paths:
       - account
       operationId: requestExport
       summary: Create a data export (ready immediately; paged download)
-      description: Needs write scope and auth_time within 5 minutes. Max 3 per day. Valid 24 hours. Download with GET /v1/account/export/{exportId}.
+      description: Needs monlume/export and auth_time within 5 minutes. Max 3 per day. Valid 24 hours. Download with GET /v1/account/export/{exportId}.
         No files, buckets or URLs are used; every page needs a valid token.
-      security: &id001
+      security:
       - cognito:
-        - monlume/write
+        - monlume/export
       responses:
         '201':
           description: Created
@@ -341,12 +341,12 @@ paths:
       - account
       operationId: deleteAccount
       summary: Request account deletion (access freeze is immediate)
-      description: 'Requires monlume/write and auth_time within 5 minutes (else 403 REAUTH_REQUIRED). Access is frozen at once: every other endpoint
+      description: 'Requires monlume/account-delete and auth_time within 5 minutes (else 403 REAUTH_REQUIRED). Access is frozen at once: every other endpoint
         returns 403 ACCOUNT_FROZEN even if the token has not expired. Idempotent. A scheduled purge worker removes the data (retried with backoff);
         backups expire per the retention policy; only a minimal deleted marker remains so a stale token cannot revive the account.'
       security:
       - cognito:
-        - monlume/write
+        - monlume/account-delete
       responses:
         '202':
           description: Deletion requested
@@ -367,7 +367,9 @@ paths:
       description: MonLume works fully on-device without an account. A new account holds no financial data and every sync/insight route returns
         403 SYNC_NOT_ENABLED until the user explicitly enables sync here with the current consentVersion (see /v1/me sync.requiredConsentVersion).
         Disabling stops push/pull at once but keeps the cloud copy until DELETE /v1/sync/data.
-      security: *id001
+      security:
+      - cognito:
+        - monlume/write
       requestBody:
         required: true
         content:
@@ -401,7 +403,9 @@ paths:
       summary: Delete the cloud copy of my data (keeps the account)
       description: Needs auth_time within 5 minutes. Sync is disabled immediately; a background worker removes records, history and idempotency
         rows (retried with backoff) and increments the sync epoch so every old cursor gets 410 RESYNC_REQUIRED. On-device data is untouched.
-      security: *id001
+      security:
+      - cognito:
+        - monlume/write
       responses:
         '202':
           description: Accepted
@@ -549,7 +553,9 @@ paths:
       operationId: getExportPage
       summary: Download one page of an export
       description: Live read of non-deleted records in stable order; manifest.consistency is "live". Tombstones are not exported.
-      security: *id002
+      security:
+      - cognito:
+        - monlume/export
       parameters:
       - name: exportId
         in: path
@@ -595,7 +601,9 @@ components:
           tokenUrl: https://REPLACE.auth.ap-south-1.amazoncognito.com/oauth2/token
           scopes:
             monlume/read: Read own data
-            monlume/write: Write own data and manage the account
+            monlume/write: Write own data and manage sync
+            monlume/export: Export own data (step-up sign-in)
+            monlume/account-delete: Delete the account (step-up sign-in)
   responses:
     BadRequest:
       description: Malformed or invalid request (BAD_REQUEST, VALIDATION_FAILED, UNSUPPORTED_SCHEMA_VERSION, INVALID_CURSOR)

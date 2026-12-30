@@ -1,0 +1,36 @@
+# Verification only. This workflow never deploys and uses no AWS credentials.
+name: ci
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run check   # typecheck, lint, tests (includes route authorization inventory), secret scan
+      - run: npm run build
+      - run: npm audit --audit-level=high
+  dynamodb-local:
+    runs-on: ubuntu-latest
+    services:
+      dynamodb:
+        image: amazon/dynamodb-local:latest
+        ports: ['8000:8000']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run test:ddb
+        env:
+          MONLUME_TEST_DYNAMODB_ENDPOINT: http://127.0.0.1:8000

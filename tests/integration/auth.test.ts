@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ALICE, BOB, FIXED_NOW, acct, harness, push, upsert, uuid } from '../helpers.js';
 import { syntheticClaims } from '../../src/local/identities.js';
+import { ROUTE_POLICIES } from '../../src/api/app.js';
 
 describe('health', () => {
   it('is public, minimal, and exposes nothing', async () => {
@@ -12,10 +13,7 @@ describe('health', () => {
 });
 
 describe('fail-closed authentication', () => {
-  const protectedRoutes: [string, string][] = [
-    ['GET', '/v1/me'], ['POST', '/v1/sync/push'], ['GET', '/v1/sync/pull'], ['GET', '/v1/overview'],
-    ['GET', '/v1/audit/charges'], ['POST', '/v1/plan/preview'], ['POST', '/v1/account/export'], ['DELETE', '/v1/account'],
-  ];
+  const protectedRoutes: [string, string][] = ROUTE_POLICIES.filter((p) => p.scope !== null).map((p) => [p.method, p.path.replace('{exportId}', 'exp-1')]);
   it.each(protectedRoutes)('%s %s without authorizer context → 401', async (method, path) => {
     const h = harness();
     const r = await h.call({ method, path, sub: null });
