@@ -19,7 +19,7 @@ describe('template.yaml guardrails', () => {
     expect(ofType('AWS::Serverless::Function').map(([n]) => n).sort()).toEqual(['ApiFunction', 'PurgeFunction']);
     const purge = res.PurgeFunction.Properties;
     expect(Object.values(purge.Events as Record<string, any>).map((e) => e.Type)).toEqual(['Schedule']); // not reachable over HTTP
-    expect(JSON.stringify(res.PurgeFunction.Properties.Policies)).not.toMatch(/ssm:|"\*"/);
+    expect(JSON.stringify(res.PurgeFunctionRole.Properties.Policies)).not.toMatch(/ssm:|"\*"/);
     expect(res.ApiFunction.Metadata.BuildProperties.EntryPoints).toEqual(['src/handler.ts']);
     expect(res.PurgeFunction.Metadata.BuildProperties.EntryPoints).toEqual(['src/purge-handler.ts']);
   });
@@ -28,12 +28,12 @@ describe('template.yaml guardrails', () => {
     expect(JSON.stringify(res)).not.toMatch(/FunctionUrlConfig|AWS::Lambda::Url|VpcConfig|NatGateway|AWS::EC2::/);
     expect(res.HttpApi.Properties.CorsConfiguration).toBeUndefined();
     expect(JSON.stringify(res)).not.toMatch(/CorsConfiguration|Access-Control/i);
-    const fn = res.ApiFunction.Properties;
-    for (const st of fn.Policies[0].Statement) {
+    const apiPolicies = res.ApiFunctionRole.Properties.Policies;
+    for (const st of apiPolicies[0].PolicyDocument.Statement) {
       for (const a of [st.Action].flat()) expect(a).not.toBe('*');
       expect(JSON.stringify(st.Resource)).not.toMatch(/"\*"|:\*$/);
     }
-    expect(JSON.stringify(fn.Policies)).not.toMatch(/dynamodb:(Scan|DeleteItem|\*)|ssm:\*/);
+    expect(JSON.stringify(apiPolicies)).not.toMatch(/dynamodb:(Scan|DeleteItem|\*)|ssm:\*/);
   });
   it('every route except GET /health requires the JWT authorizer with an explicit scope', () => {
     const events = res.ApiFunction.Properties.Events as Record<string, any>;
@@ -52,7 +52,7 @@ describe('template.yaml guardrails', () => {
     const c = res.UserPoolClient.Properties;
     expect(c.GenerateSecret).toBe(false);
     expect(c.AllowedOAuthFlows).toEqual(['code']);
-    expect(c.AllowedOAuthScopes).toEqual(['monlume/read', 'monlume/write', 'monlume/export', 'monlume/account-delete']);
+    expect(c.AllowedOAuthScopes).toEqual(['openid', 'monlume/read', 'monlume/write', 'monlume/export', 'monlume/account-delete']);
     expect(c.EnableTokenRevocation).toBe(true);
     expect(c.PreventUserExistenceErrors).toBe('ENABLED');
     expect(c.TokenValidityUnits.AccessToken).toBe('minutes');
@@ -60,22 +60,29 @@ describe('template.yaml guardrails', () => {
     expect(c.IdTokenValidity).toBeLessThanOrEqual(10);
     expect(c.RefreshTokenRotation).toEqual({ Feature: 'ENABLED', RetryGracePeriodSeconds: 10 });
     expect(c.AllowedOAuthFlows).not.toContain('implicit');
-    expect(c.ExplicitAuthFlows).toEqual(['ALLOW_REFRESH_TOKEN_AUTH']); // no password/SRP flows on the client
+    // Rotation is incompatible with ALLOW_REFRESH_TOKEN_AUTH; refresh uses the OAuth token endpoint. No password/SRP flows.
+    expect(c.ExplicitAuthFlows).toEqual([]);
+    expect(res.UserPool.Properties.UserPoolTier).toBe('ESSENTIALS');
+    expect(res.UserPool.Properties.AdminCreateUserConfig.AllowAdminCreateUserOnly).toBe(true); // invite-only, no self sign-up
   });
   it('data table: on-demand, encrypted, PITR, retained on stack deletion; ops table has TTL', () => {
     const d = res.DataTable;
-    expect(d.DeletionPolicy).toBe('Retain');
+    expect(d.DeletionPolicy).toBe('RetainExceptOnCreate'); // Retain, except when the creating operation itself rolls back
     expect(d.UpdateReplacePolicy).toBe('Retain');
     expect(d.Properties.BillingMode).toBe('PAY_PER_REQUEST');
     expect(d.Properties.SSESpecification.SSEEnabled).toBe(true);
     expect(d.Properties.PointInTimeRecoverySpecification.PointInTimeRecoveryEnabled).toBe(true);
     expect(d.Properties.GlobalSecondaryIndexes.map((g: any) => [g.IndexName, g.Projection.ProjectionType])).toEqual([['gsi1', 'KEYS_ONLY']]);
     expect(res.OpsTable.Properties.TimeToLiveSpecification).toEqual({ AttributeName: 'ttl', Enabled: true });
-    expect(res.UserPool.DeletionPolicy).toBe('Retain');
+    expect(res.UserPool.DeletionPolicy).toBe('RetainExceptOnCreate');
+    expect(res.UserPool.UpdateReplacePolicy).toBe('Retain');
   });
   it('throttles the gateway, bounds Lambda, caps retention, and defines alarms and a budget', () => {
     expect(res.HttpApi.Properties.DefaultRouteSettings.ThrottlingRateLimit).toBeLessThanOrEqual(50);
-    expect(res.ApiFunction.Properties.ReservedConcurrentExecutions).toBeDefined();
+    expect(JSON.stringify(res.ApiFunction.Properties.ReservedConcurrentExecutions)).toContain('UseReservedConcurrency');
+    expect(JSON.stringify(res.PurgeFunction.Properties.ReservedConcurrentExecutions)).toContain('UseReservedConcurrency');
+    expect(tpl.Parameters.BudgetCurrency.AllowedValues).toEqual(['USD']);
+    expect(tpl.Parameters.MonthlyBudget.Default).toBeLessThanOrEqual(25);
     expect(tpl.Globals.Function.Timeout).toBeLessThanOrEqual(15);
     expect(tpl.Globals.Function.MemorySize).toBe(512);
     expect(ofType('AWS::CloudWatch::Alarm').length).toBeGreaterThanOrEqual(4);
