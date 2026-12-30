@@ -1,0 +1,337 @@
+{
+  "schemaVersion": 1,
+  "description": "Fictional records covering every backend record kind, in wire form. Shared by the iOS round-trip tests and the TypeScript schema check.",
+  "records": [
+    {
+      "kind": "bankAccount",
+      "recordId": "acct-everyday",
+      "data": {
+        "institutionName": "Fictional Bank",
+        "displayName": "Everyday account",
+        "lastFour": "1234",
+        "currency": "INR",
+        "accountType": "savings"
+      }
+    },
+    {
+      "kind": "balanceSnapshot",
+      "recordId": "bal-everyday-20261230",
+      "data": {
+        "accountId": "acct-everyday",
+        "balanceMinor": "28500000",
+        "currency": "INR",
+        "balanceType": "ledger",
+        "asOf": "2026-12-30T12:00:00.000Z",
+        "provenance": "manual"
+      }
+    },
+    {
+      "kind": "creditCard",
+      "recordId": "card-aurora",
+      "data": {
+        "name": "Aurora Platinum",
+        "issuer": "Fictional Bank",
+        "maskedSuffix": "4321",
+        "currency": "INR",
+        "limitGroupId": "limit-aurora"
+      }
+    },
+    {
+      "kind": "creditCard",
+      "recordId": "card-aurora-addon",
+      "data": {
+        "name": "Aurora Add-on",
+        "currency": "INR",
+        "limitGroupId": "limit-aurora"
+      }
+    },
+    {
+      "kind": "cardSnapshot",
+      "recordId": "snap-aurora-20261230",
+      "data": {
+        "cardId": "card-aurora",
+        "currency": "INR",
+        "creditLimitMinor": "30000000",
+        "remainingBilledMinor": "8200000",
+        "postedUnbilledMinor": "3250000",
+        "futureEmiPrincipalMinor": "6000000",
+        "pendingMinor": "150000",
+        "statementDate": "2026-12-15",
+        "dueDate": "2027-01-03",
+        "asOf": "2026-12-30T12:00:00.000Z",
+        "provenance": "manual"
+      }
+    },
+    {
+      "kind": "sourceDocument",
+      "recordId": "src-aurora-202612",
+      "data": {
+        "title": "Aurora statement Dec 2026",
+        "statementDate": "2026-12-15",
+        "note": "",
+        "pageCount": 3
+      }
+    },
+    {
+      "kind": "cardTransaction",
+      "recordId": "ent-int-1",
+      "data": {
+        "cardId": "card-aurora",
+        "date": "2026-12-10",
+        "title": "Finance charges",
+        "amountMinor": "82500",
+        "kind": "interest",
+        "category": "financeInterest",
+        "sourceId": "src-aurora-202612",
+        "currency": "INR",
+        "provenance": "verified"
+      }
+    },
+    {
+      "kind": "cardTransaction",
+      "recordId": "ent-fee-1",
+      "data": {
+        "cardId": "card-aurora",
+        "date": "2026-12-11",
+        "title": "Annual fee",
+        "amountMinor": "59000",
+        "kind": "fee",
+        "category": "annualFee",
+        "sourceId": "src-aurora-202612",
+        "currency": "INR",
+        "provenance": "verified"
+      }
+    },
+    {
+      "kind": "cardTransaction",
+      "recordId": "ent-rev-1",
+      "data": {
+        "cardId": "card-aurora",
+        "date": "2026-12-12",
+        "title": "Annual fee reversal",
+        "amountMinor": "59000",
+        "kind": "reversal",
+        "category": "reversal",
+        "sourceId": "src-aurora-202612",
+        "currency": "INR",
+        "provenance": "verified",
+        "linkedEntryId": "ent-fee-1"
+      }
+    },
+    {
+      "kind": "cardTransaction",
+      "recordId": "ent-buy-1",
+      "data": {
+        "cardId": "card-aurora",
+        "date": "2026-12-05",
+        "title": "Groceries",
+        "amountMinor": "412000",
+        "kind": "purchase",
+        "category": "Groceries",
+        "currency": "INR",
+        "provenance": "manual",
+        "status": "posted"
+      }
+    },
+    {
+      "kind": "statement",
+      "recordId": "stmt-aurora-202612",
+      "data": {
+        "cardId": "card-aurora",
+        "currency": "INR",
+        "periodStart": "2026-11-16",
+        "periodEnd": "2026-12-15",
+        "dueDate": "2027-01-03",
+        "openingMinor": "6500000",
+        "printedClosingMinor": "6933500",
+        "sourceId": "src-aurora-202612",
+        "provenance": "verified",
+        "lines": [
+          {
+            "id": "ln-buy",
+            "statementId": "stmt-aurora-202612",
+            "cardId": "card-aurora",
+            "date": "2026-12-05",
+            "title": "Groceries",
+            "amountMinor": "412000",
+            "direction": "debit",
+            "category": "purchase",
+            "provenance": "verified",
+            "sourceRef": "p1 l3"
+          },
+          {
+            "id": "ln-int",
+            "statementId": "stmt-aurora-202612",
+            "cardId": "card-aurora",
+            "date": "2026-12-10",
+            "title": "Finance charges",
+            "amountMinor": "82500",
+            "direction": "debit",
+            "category": "financeInterest",
+            "provenance": "verified",
+            "sourceRef": "p2 l1"
+          },
+          {
+            "id": "ln-fee",
+            "statementId": "stmt-aurora-202612",
+            "cardId": "card-aurora",
+            "date": "2026-12-11",
+            "title": "Annual fee",
+            "amountMinor": "59000",
+            "direction": "debit",
+            "category": "annualFee",
+            "provenance": "verified",
+            "sourceRef": "p2 l2"
+          },
+          {
+            "id": "ln-rev",
+            "statementId": "stmt-aurora-202612",
+            "cardId": "card-aurora",
+            "date": "2026-12-12",
+            "title": "Annual fee reversal",
+            "amountMinor": "59000",
+            "direction": "credit",
+            "category": "reversal",
+            "provenance": "verified",
+            "sourceRef": "p2 l3",
+            "linkedLineId": "ln-fee"
+          },
+          {
+            "id": "ln-pay",
+            "statementId": "stmt-aurora-202612",
+            "cardId": "card-aurora",
+            "date": "2026-12-13",
+            "title": "Payment received",
+            "amountMinor": "200000",
+            "direction": "credit",
+            "category": "payment",
+            "provenance": "verified",
+            "sourceRef": "p3 l1"
+          }
+        ]
+      }
+    },
+    {
+      "kind": "correction",
+      "recordId": "corr-aurora-1",
+      "data": {
+        "statementId": "stmt-aurora-202612",
+        "lineId": "ln-buy",
+        "field": "category",
+        "value": "purchase",
+        "reason": "Confirmed with the statement",
+        "createdAt": "2026-12-30T12:00:00.000Z",
+        "createdBy": "user"
+      }
+    },
+    {
+      "kind": "loan",
+      "recordId": "loan-aurora-emi",
+      "data": {
+        "name": "Phone EMI",
+        "cardId": "card-aurora",
+        "currency": "INR",
+        "remainingPrincipalMinor": "6000000",
+        "annualRateBps": 1450,
+        "monthsRemaining": 8,
+        "closureQuoteMinor": "6100000",
+        "closureQuoteDate": "2026-12-28",
+        "status": "active",
+        "installments": [
+          {
+            "dueDate": "2027-01-03",
+            "principalMinor": "750000",
+            "interestMinor": "72500",
+            "status": "scheduled"
+          }
+        ],
+        "asOf": "2026-12-30T12:00:00.000Z",
+        "provenance": "manual"
+      }
+    },
+    {
+      "kind": "loan",
+      "recordId": "loan-home",
+      "data": {
+        "name": "Home loan",
+        "lenderName": "Fictional Housing Finance",
+        "currency": "INR",
+        "remainingPrincipalMinor": "45000000",
+        "annualRateBps": 850,
+        "monthsRemaining": 180,
+        "status": "active",
+        "provenance": "manual"
+      }
+    },
+    {
+      "kind": "investmentHolding",
+      "recordId": "hold-index",
+      "data": {
+        "name": "Index fund",
+        "assetClass": "Equity",
+        "currency": "INR",
+        "costMinor": "15000000",
+        "flows": [
+          {
+            "date": "2025-01-10",
+            "amountMinor": "-10000000"
+          },
+          {
+            "date": "2026-06-10",
+            "amountMinor": "-5000000"
+          }
+        ],
+        "flowsComplete": true,
+        "provenance": "manual"
+      }
+    },
+    {
+      "kind": "valuationSnapshot",
+      "recordId": "val-index-20261230",
+      "data": {
+        "holdingId": "hold-index",
+        "valueMinor": "17250000",
+        "currency": "INR",
+        "asOf": "2026-12-30T00:00:00.000Z",
+        "provenance": "manual"
+      }
+    },
+    {
+      "kind": "goal",
+      "recordId": "goal-emergency",
+      "data": {
+        "title": "Emergency fund",
+        "currency": "INR",
+        "targetMinor": "30000000",
+        "allocatedMinor": "15000000",
+        "targetDate": "2027-06-30"
+      }
+    },
+    {
+      "kind": "netWorthSnapshot",
+      "recordId": "nw-20261130",
+      "data": {
+        "date": "2026-11-30",
+        "currency": "INR",
+        "cashMinor": "26000000",
+        "portfolioMinor": "16500000",
+        "portfolioCostMinor": "15000000",
+        "cardExposureMinor": "9000000",
+        "provenance": "manual"
+      }
+    },
+    {
+      "kind": "planAssumptions",
+      "recordId": "plan",
+      "data": {
+        "currency": "INR",
+        "monthlyNetSalaryMinor": "28500000",
+        "monthlyNonCardExpensesMinor": "14000000",
+        "cashReserveMinor": "5000000",
+        "oneTimeBonusMinor": "0",
+        "includeBonus": false,
+        "months": 6
+      }
+    }
+  ]
+}
