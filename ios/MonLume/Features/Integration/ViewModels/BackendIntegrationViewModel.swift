@@ -128,8 +128,8 @@ final class BackendIntegrationViewModel {
             account = .loaded(me); displayedAccountID = me.userID
         } catch {
             guard current(g) else { return }
-            let f = failure(error)
-            account = f; overview = f; chargesAudit = f; costOfCredit = f
+            // Each section has its own value type, so the failure is applied to each one separately.
+            account = failure(error); overview = failure(error); chargesAudit = failure(error); costOfCredit = failure(error)
             return
         }
 

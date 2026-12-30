@@ -22,7 +22,7 @@ struct BackendIntegrationDebugView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task {
             guard env == nil else { return }
-            do { let e = try await DebugIntegrationEnvironment(); env = e; choice = e.identity.identity }
+            do { let e = try DebugIntegrationEnvironment(); env = e; choice = e.identity.identity }
             catch { setupError = "The local backend configuration isn't valid." }
         }
     }
