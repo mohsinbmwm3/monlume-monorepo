@@ -74,6 +74,18 @@ struct APITimestamp: Codable, Equatable, Hashable {
         try c.encode(raw)
     }
 
+    /// Whole milliseconds since 1970, the precision this app writes. Used to compare instants regardless of their text form.
+    static func milliseconds(_ date: Date) -> Int64 { Int64((date.timeIntervalSince1970 * 1000).rounded()) }
+
+    /// For records the app creates. Built from integer milliseconds so writing, reading and rewriting an instant is stable.
+    init(date: Date) {
+        let ms = Self.milliseconds(date)
+        let fraction = ((ms % 1000) + 1000) % 1000, seconds = (ms - fraction) / 1000
+        let plain = ISO8601DateFormatter(); plain.formatOptions = [.withInternetDateTime]
+        raw = String(plain.string(from: Date(timeIntervalSince1970: TimeInterval(seconds))).dropLast()) + String(format: ".%03dZ", Int(fraction))
+        self.date = Date(timeIntervalSince1970: Double(ms) / 1000)
+    }
+
     static func parse(_ text: String) -> Date? {
         guard text.hasSuffix("Z") else { return nil }
         let withFraction = ISO8601DateFormatter(); withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]

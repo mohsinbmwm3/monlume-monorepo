@@ -27,29 +27,61 @@ enum RecordMapper {
 
     private static func ms(_ m: Money) -> MinorString { MinorString(m) }
     private static func d(_ date: Date) -> APIDate { APIDate(date: date) }
-    private static func ts(_ date: Date) -> APITimestamp {
-        let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let raw = f.string(from: date)
-        return APITimestamp(raw: raw, date: date)
+    private static func ts(_ date: Date) -> APITimestamp { APITimestamp(date: date) }
+    /// The app has no "unknown" for these amounts and shows zero. If the server's copy says unknown and the app still shows zero,
+    /// it stays unknown: an absent amount is never turned into a real zero.
+    private static func keepUnknown(_ m: Money, _ prior: MinorString?) -> MinorString? { prior == nil && m == .zero ? nil : ms(m) }
+    /// The app's totals are INR only. Records in another currency are preserved untouched and never added to them.
+    private static func isINR(_ c: String?) -> Bool { c == nil || c == "INR" }
+
+    // MARK: Current position records
+
+    /// A card's position (and a holding's value) is its most recent snapshot, whichever client created it. Older ones are history.
+    static func latestCardSnapshots(_ records: [String: WireRecord]) -> [String: (id: String, data: CardSnapshotData)] {
+        var out: [String: (id: String, data: CardSnapshotData)] = [:]
+        for (k, r) in records {
+            guard case .cardSnapshot(let s) = r, isINR(s.currency), let (_, id) = split(k) else { continue }
+            if let cur = out[s.cardId], (cur.data.asOf.date, cur.id) > (s.asOf.date, id) { continue }
+            out[s.cardId] = (id, s)
+        }
+        return out
+    }
+    static func latestValuations(_ records: [String: WireRecord]) -> [String: (id: String, data: ValuationSnapshotData)] {
+        var out: [String: (id: String, data: ValuationSnapshotData)] = [:]
+        for (k, r) in records {
+            guard case .valuationSnapshot(let v) = r, isINR(v.currency), let (_, id) = split(k) else { continue }
+            if let cur = out[v.holdingId], (cur.data.asOf.date, cur.id) > (v.asOf.date, id) { continue }
+            out[v.holdingId] = (id, v)
+        }
+        return out
     }
 
     // MARK: Domain → wire
 
-    /// `prior` holds the last server copy of each record (for fields iOS doesn't own); `asOf` gives the timestamp to put on
-    /// snapshot-type records whose content changed (unchanged ones keep their previous timestamp, so nothing churns).
-    static func toWire(_ data: FinanceData, prior: [String: WireRecord], now: Date) -> Output {
+    /// `prior` holds the last server copy of each record (for fields iOS doesn't own). Snapshot-type records whose content changed get
+    /// `now` as their timestamp; unchanged ones keep theirs, so nothing churns. `tombstones` are ids that must never be reused.
+    static func toWire(_ data: FinanceData, prior: [String: WireRecord], tombstones: Set<String> = [], now: Date) -> Output {
         var out = Output()
         func add(_ kind: RecordKind, _ id: String, _ rec: WireRecord) { out.records[key(kind, id)] = rec }
         func ok(_ id: String) -> Bool { if OpaqueID.isValid(id) { return true }; out.unsyncable.append(id); return false }
+        func fresh(_ kind: RecordKind, _ base: String) -> String {
+            var id = base, n = 2
+            while tombstones.contains(key(kind, id)) { id = "\(base)-\(n)"; n += 1 }
+            return id
+        }
+        let positions = latestCardSnapshots(prior), valuations = latestValuations(prior)
 
         // Cash: one account + one ledger balance snapshot.
-        if data.cash != .zero || prior[key(.balanceSnapshot, cashBalanceID)] != nil {
+        let priorAccount = prior[key(.bankAccount, cashAccountID)], priorBalance = prior[key(.balanceSnapshot, cashBalanceID)]
+        if data.cash != .zero || priorAccount != nil || priorBalance != nil {
             var acct = BankAccountData(institutionName: "On this device", displayName: "Cash and bank balance", lastFour: nil, currency: "INR", accountType: "other")
-            if case .bankAccount(let p)? = prior[key(.bankAccount, cashAccountID)] { acct = p }
+            if case .bankAccount(let p)? = priorAccount { acct = p }
             add(.bankAccount, cashAccountID, .bankAccount(acct))
+        }
+        if data.cash != .zero || priorBalance != nil {
             var bal = BalanceSnapshotData(accountId: cashAccountID, balanceMinor: ms(data.cash), currency: "INR", balanceType: "ledger",
                                           asOf: ts(now), provenance: .manual, sourceRef: nil)
-            if case .balanceSnapshot(let p)? = prior[key(.balanceSnapshot, cashBalanceID)] {
+            if case .balanceSnapshot(let p)? = priorBalance {
                 bal = p; bal.balanceMinor = ms(data.cash)
                 if p.balanceMinor != bal.balanceMinor { bal.asOf = ts(now) }
             }
@@ -58,27 +90,37 @@ enum RecordMapper {
 
         for c in data.cards where ok(c.id) {
             var card = CreditCardData(name: c.name, issuer: nil, maskedSuffix: nil, currency: "INR", limitGroupId: nil)
-            if case .creditCard(let p)? = prior[key(.creditCard, c.id)] { card = p; card.name = c.name }
+            var known = false
+            if case .creditCard(let p)? = prior[key(.creditCard, c.id)] { card = p; card.name = c.name; known = true }
             add(.creditCard, c.id, .creditCard(card))
-            let sid = snapshotID(forCard: c.id)
+
             var snap = CardSnapshotData(cardId: c.id, currency: "INR", creditLimitMinor: c.limit.map(ms), remainingBilledMinor: ms(c.remainingBilled),
                                         postedUnbilledMinor: ms(c.postedUnbilled), futureEmiPrincipalMinor: ms(c.futureEMIPrincipal),
                                         pendingMinor: ms(c.pending), issuerStatedOutstandingMinor: nil, statementDate: nil,
                                         dueDate: c.dueDate.map(d), asOf: ts(now), provenance: c.provenance, sourceRef: nil)
-            if case .cardSnapshot(let p)? = prior[key(.cardSnapshot, sid)] {
-                let keepAsOf = p.asOf
+            if let (sid, p) = positions[c.id] {
+                snap.currency = p.currency
+                snap.remainingBilledMinor = keepUnknown(c.remainingBilled, p.remainingBilledMinor)
+                snap.postedUnbilledMinor = keepUnknown(c.postedUnbilled, p.postedUnbilledMinor)
+                snap.futureEmiPrincipalMinor = keepUnknown(c.futureEMIPrincipal, p.futureEmiPrincipalMinor)
+                snap.pendingMinor = keepUnknown(c.pending, p.pendingMinor)
                 snap.issuerStatedOutstandingMinor = p.issuerStatedOutstandingMinor; snap.statementDate = p.statementDate; snap.sourceRef = p.sourceRef
-                snap.asOf = keepAsOf
+                snap.asOf = p.asOf
                 if snap != p { snap.asOf = ts(now) }
+                add(.cardSnapshot, sid, .cardSnapshot(snap))
+            } else {
+                // A card the server knows but has no position for stays that way until someone enters one.
+                let untouched = known && c.limit == nil && c.exposure == .zero && c.pending == .zero && c.dueDate == nil && c.provenance == .unknown
+                let sid = fresh(.cardSnapshot, snapshotID(forCard: c.id))
+                if !untouched, ok(sid) { add(.cardSnapshot, sid, .cardSnapshot(snap)) }
             }
-            add(.cardSnapshot, sid, .cardSnapshot(snap))
         }
 
         for e in data.entries where ok(e.id) {
             var t = CardTransactionData(cardId: e.cardID, date: d(e.date), title: e.title, amountMinor: ms(e.amount), kind: e.kind,
                                         category: e.category, sourceId: e.sourceID.isEmpty ? nil : e.sourceID, currency: "INR",
                                         provenance: e.provenance, status: nil, paidOn: nil, linkedEntryId: nil)
-            if case .cardTransaction(let p)? = prior[key(.cardTransaction, e.id)] { t.status = p.status; t.paidOn = p.paidOn; t.linkedEntryId = p.linkedEntryId }
+            if case .cardTransaction(let p)? = prior[key(.cardTransaction, e.id)] { t.currency = p.currency; t.status = p.status; t.paidOn = p.paidOn; t.linkedEntryId = p.linkedEntryId }
             add(.cardTransaction, e.id, .cardTransaction(t))
         }
 
@@ -106,20 +148,33 @@ enum RecordMapper {
                                 closureQuoteMinor: p.closureQuote.map(ms), closureQuoteDate: nil, status: "active", installments: nil, asOf: nil,
                                 provenance: p.provenance)
             if case .loan(let prev)? = prior[key(.loan, p.id)] {
+                loan.currency = prev.currency
                 loan.lenderName = prev.lenderName; loan.closureQuoteDate = prev.closureQuoteDate; loan.status = prev.status
                 loan.installments = prev.installments; loan.asOf = prev.asOf
+                if prev.annualRateBps == nil, loan.annualRateBps == 0 { loan.annualRateBps = nil }              // unknown stays unknown
+                if prev.monthsRemaining == nil, loan.monthsRemaining == 0 { loan.monthsRemaining = nil }
             }
             add(.loan, p.id, .loan(loan))
         }
 
         for h in data.holdings where ok(h.id) {
             var hold = InvestmentHoldingData(name: h.name, assetClass: h.assetClass, currency: "INR", costMinor: ms(h.cost), flows: nil, flowsComplete: nil, provenance: h.provenance)
-            if case .investmentHolding(let prev)? = prior[key(.investmentHolding, h.id)] { hold.flows = prev.flows; hold.flowsComplete = prev.flowsComplete }
+            var known = false
+            if case .investmentHolding(let prev)? = prior[key(.investmentHolding, h.id)] {
+                // The app shows the valuation's provenance, so the holding's own provenance is left as the server has it.
+                hold = prev; hold.name = h.name; hold.assetClass = h.assetClass; hold.costMinor = keepUnknown(h.cost, prev.costMinor); known = true
+            }
             add(.investmentHolding, h.id, .investmentHolding(hold))
-            let vid = valuationID(forHolding: h.id)
             var val = ValuationSnapshotData(holdingId: h.id, valueMinor: ms(h.value), currency: "INR", asOf: ts(h.valuationDate), provenance: h.provenance, sourceRef: nil)
-            if case .valuationSnapshot(let prev)? = prior[key(.valuationSnapshot, vid)] { val.sourceRef = prev.sourceRef }
-            add(.valuationSnapshot, vid, .valuationSnapshot(val))
+            if let (vid, prev) = valuations[h.id] {
+                val.currency = prev.currency; val.sourceRef = prev.sourceRef
+                if APITimestamp.milliseconds(prev.asOf.date) == APITimestamp.milliseconds(h.valuationDate) { val.asOf = prev.asOf }
+                add(.valuationSnapshot, vid, .valuationSnapshot(val))
+            } else {
+                let untouched = known && h.value == .zero && h.valuationDate == neverValued
+                let vid = fresh(.valuationSnapshot, valuationID(forHolding: h.id))
+                if !untouched, ok(vid) { add(.valuationSnapshot, vid, .valuationSnapshot(val)) }
+            }
         }
 
         for g in data.goals where ok(g.id) {
@@ -129,16 +184,22 @@ enum RecordMapper {
             add(.netWorthSnapshot, n.id, .netWorthSnapshot(NetWorthSnapshotData(date: d(n.date), currency: "INR", cashMinor: ms(n.cash), portfolioMinor: ms(n.portfolio),
                                                                                 portfolioCostMinor: ms(n.portfolioCost), cardExposureMinor: ms(n.cardExposure), provenance: n.provenance)))
         }
+        // A plan nobody has filled in isn't data: uploading it would collide with the real plan from another device.
         let pl = data.plan
-        add(.planAssumptions, planID, .planAssumptions(PlanAssumptionsData(currency: "INR", monthlyNetSalaryMinor: ms(pl.monthlyNetSalary),
-            monthlyNonCardExpensesMinor: ms(pl.monthlyNonCardExpenses), cashReserveMinor: ms(pl.cashReserve), oneTimeBonusMinor: ms(pl.oneTimeBonus),
-            includeBonus: pl.includeBonus, months: pl.months)))
+        if pl != FinanceData.empty.plan || prior[key(.planAssumptions, planID)] != nil {
+            add(.planAssumptions, planID, .planAssumptions(PlanAssumptionsData(currency: "INR", monthlyNetSalaryMinor: ms(pl.monthlyNetSalary),
+                monthlyNonCardExpensesMinor: ms(pl.monthlyNonCardExpenses), cashReserveMinor: ms(pl.cashReserve), oneTimeBonusMinor: ms(pl.oneTimeBonus),
+                includeBonus: pl.includeBonus, months: pl.months)))
+        }
         return out
     }
 
     // MARK: Wire → domain
 
-    /// Applies server records to `data`. Returns the keys that were kept as remote-only because iOS has no model for them.
+    static let neverValued = Date(timeIntervalSince1970: 0)
+
+    /// Applies server records to `data`. Returns the keys that were kept as remote-only because iOS has no model for them: extra bank
+    /// accounts, older snapshots, non-card loans, corrections, and anything in a currency other than INR.
     /// Domain collections are rebuilt from `records` (the full mirror of live server records); local-only data
     /// (anything not on the server yet) must be merged by the caller via the outbox, not here.
     @discardableResult
@@ -147,28 +208,42 @@ enum RecordMapper {
         func date(_ a: APIDate) -> Date { a.date }
         var cards: [CardAccount] = [], entries: [LedgerEntry] = [], sources: [SourceDocument] = [], statements: [Statement] = []
         var emis: [EMIPlan] = [], holdings: [Holding] = [], goals: [Goal] = [], snaps: [NetWorthSnapshot] = []
-        var latestSnap: [String: CardSnapshotData] = [:], latestVal: [String: ValuationSnapshotData] = [:]
         var cashRecord: BalanceSnapshotData?
+        let positions = latestCardSnapshots(records), valuations = latestValuations(records)
+        func foreignCard(_ id: String) -> Bool { if case .creditCard(let c)? = records[key(.creditCard, id)] { return !isINR(c.currency) }; return false }
+        func modelledCard(_ id: String) -> Bool { records[key(.creditCard, id)] != nil && !foreignCard(id) }
+        func modelledHolding(_ id: String) -> Bool { if case .investmentHolding(let h)? = records[key(.investmentHolding, id)] { return isINR(h.currency) }; return false }
 
         for (k, rec) in records {
             guard let (_, id) = split(k) else { continue }
             switch rec {
+            case .creditCard(let c):
+                guard isINR(c.currency) else { remoteOnly.append(k); break }
+                let s = positions[id]?.data
+                cards.append(CardAccount(id: id, name: c.name, limit: s?.creditLimitMinor?.money,
+                                         remainingBilled: s?.remainingBilledMinor?.money ?? .zero, postedUnbilled: s?.postedUnbilledMinor?.money ?? .zero,
+                                         futureEMIPrincipal: s?.futureEmiPrincipalMinor?.money ?? .zero, pending: s?.pendingMinor?.money ?? .zero,
+                                         dueDate: s?.dueDate.map(date), provenance: s?.provenance ?? .unknown))
             case .cardSnapshot(let s):
-                if let cur = latestSnap[s.cardId], cur.asOf.date >= s.asOf.date { break }
-                latestSnap[s.cardId] = s
+                if positions[s.cardId]?.id != id || !modelledCard(s.cardId) { remoteOnly.append(k) }
+            case .investmentHolding(let h):
+                guard isINR(h.currency) else { remoteOnly.append(k); break }
+                let v = valuations[id]?.data
+                holdings.append(Holding(id: id, name: h.name, assetClass: h.assetClass, cost: h.costMinor?.money ?? .zero,
+                                        value: v?.valueMinor.money ?? .zero, valuationDate: v?.asOf.date ?? neverValued, provenance: v?.provenance ?? h.provenance))
             case .valuationSnapshot(let v):
-                if let cur = latestVal[v.holdingId], cur.asOf.date >= v.asOf.date { break }
-                latestVal[v.holdingId] = v
+                if valuations[v.holdingId]?.id != id || !modelledHolding(v.holdingId) { remoteOnly.append(k) }
             case .balanceSnapshot(let b):
-                if id == cashBalanceID { cashRecord = b } else { remoteOnly.append(k) }
+                if id == cashBalanceID, isINR(b.currency) { cashRecord = b } else { remoteOnly.append(k) }
             case .bankAccount: if id != cashAccountID { remoteOnly.append(k) }
-            case .creditCard: break
             case .cardTransaction(let t):
+                guard isINR(t.currency), !foreignCard(t.cardId) else { remoteOnly.append(k); break }
                 entries.append(LedgerEntry(id: id, cardID: t.cardId, date: date(t.date), title: t.title, amount: t.amountMinor.money, kind: t.kind,
                                            category: t.category ?? "other", sourceID: t.sourceId ?? "", provenance: t.provenance))
             case .sourceDocument(let s):
                 sources.append(SourceDocument(id: id, title: s.title, statementDate: date(s.statementDate), note: s.note ?? ""))
             case .statement(let s):
+                guard isINR(s.currency), !foreignCard(s.cardId) else { remoteOnly.append(k); break }
                 let lines = s.lines.map { l in
                     StatementLine(id: l.id, statementID: id, cardID: l.cardId, date: date(l.date), title: l.title, amount: l.amountMinor.money,
                                   direction: l.direction, category: l.category, provenance: l.provenance, sourceRef: l.sourceRef ?? "", linkedLineID: l.linkedLineId)
@@ -178,67 +253,115 @@ enum RecordMapper {
                                             provenance: s.provenance, lines: lines))
             case .correction: remoteOnly.append(k)
             case .loan(let l):
-                if let cardID = l.cardId {
+                if let cardID = l.cardId, isINR(l.currency), !foreignCard(cardID) {
                     emis.append(EMIPlan(id: id, cardID: cardID, name: l.name, remainingPrincipal: l.remainingPrincipalMinor.money,
                                         annualRatePercent: Double(l.annualRateBps ?? 0) / 100, monthsRemaining: l.monthsRemaining ?? 0,
                                         closureQuote: l.closureQuoteMinor?.money, provenance: l.provenance))
                 } else { remoteOnly.append(k) }
-            case .investmentHolding: break
             case .goal(let g):
+                guard isINR(g.currency) else { remoteOnly.append(k); break }
                 goals.append(Goal(id: id, title: g.title, target: g.targetMinor.money, allocated: g.allocatedMinor?.money ?? .zero, targetDate: g.targetDate.map(date)))
             case .netWorthSnapshot(let n):
+                guard isINR(n.currency) else { remoteOnly.append(k); break }
                 snaps.append(NetWorthSnapshot(id: id, date: date(n.date), cash: n.cashMinor.money, portfolio: n.portfolioMinor.money,
                                               portfolioCost: n.portfolioCostMinor.money, cardExposure: n.cardExposureMinor.money, provenance: n.provenance))
             case .planAssumptions(let p):
-                if id == planID {
+                if id == planID, isINR(p.currency) {
                     data.plan = PlanAssumptions(monthlyNetSalary: p.monthlyNetSalaryMinor.money, monthlyNonCardExpenses: p.monthlyNonCardExpensesMinor.money,
                                                 cashReserve: p.cashReserveMinor.money, oneTimeBonus: p.oneTimeBonusMinor.money, includeBonus: p.includeBonus, months: p.months)
                 } else { remoteOnly.append(k) }
             }
         }
-        // Cards and holdings combine identity records with their latest snapshot/valuation.
-        for (k, rec) in records {
-            guard let (_, id) = split(k) else { continue }
-            if case .creditCard(let c) = rec {
-                let s = latestSnap[id]
-                cards.append(CardAccount(id: id, name: c.name, limit: s?.creditLimitMinor?.money,
-                                         remainingBilled: s?.remainingBilledMinor?.money ?? .zero, postedUnbilled: s?.postedUnbilledMinor?.money ?? .zero,
-                                         futureEMIPrincipal: s?.futureEmiPrincipalMinor?.money ?? .zero, pending: s?.pendingMinor?.money ?? .zero,
-                                         dueDate: s?.dueDate.map(date), provenance: s?.provenance ?? .unknown))
-            }
-            if case .investmentHolding(let h) = rec {
-                let v = latestVal[id]
-                holdings.append(Holding(id: id, name: h.name, assetClass: h.assetClass, cost: h.costMinor?.money ?? .zero,
-                                        value: v?.valueMinor.money ?? .zero, valuationDate: v?.asOf.date ?? Date(timeIntervalSince1970: 0), provenance: v?.provenance ?? h.provenance))
-            }
-        }
         if let c = cashRecord { data.cash = c.balanceMinor.money }
-        func byID<T: Identifiable>(_ a: [T]) -> [T] where T.ID == String { a.sorted { $0.id < $1.id } }
-        data.cards = byID(cards); data.entries = byID(entries); data.sources = byID(sources); data.statements = byID(statements)
-        data.emiPlans = byID(emis); data.holdings = byID(holdings); data.goals = byID(goals); data.snapshots = byID(snaps)
+        // What was already on screen keeps its order; new records follow by id.
+        func ordered<T: Identifiable>(_ new: [T], like old: [T]) -> [T] where T.ID == String {
+            let rank = Dictionary(old.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
+            return new.sorted { (rank[$0.id] ?? Int.max, $0.id) < (rank[$1.id] ?? Int.max, $1.id) }
+        }
+        data.cards = ordered(cards, like: data.cards); data.entries = ordered(entries, like: data.entries)
+        data.sources = ordered(sources, like: data.sources); data.statements = ordered(statements, like: data.statements)
+        data.emiPlans = ordered(emis, like: data.emiPlans); data.holdings = ordered(holdings, like: data.holdings)
+        data.goals = ordered(goals, like: data.goals); data.snapshots = ordered(snaps, like: data.snapshots)
         return remoteOnly.sorted()
     }
 
     // MARK: Hashing
 
-    /// Canonical bytes of a record for change detection. Snapshot timestamps are excluded so an unchanged record never looks edited.
-    static func canonicalBytes(_ rec: WireRecord, includeAsOf: Bool = false) throws -> Data {
-        var r = rec
-        if !includeAsOf {
-            let epoch = APITimestamp(raw: "1970-01-01T00:00:00.000Z", date: Date(timeIntervalSince1970: 0))
-            switch rec {
-            case .balanceSnapshot(var x): x.asOf = epoch; r = .balanceSnapshot(x)
-            case .cardSnapshot(var x): x.asOf = epoch; r = .cardSnapshot(x)
-            case .valuationSnapshot(var x): x.asOf = epoch; r = .valuationSnapshot(x)
-            default: break
-            }
-        }
+    /// Bytes stored and sent for a record: sorted keys, absent optionals omitted.
+    static func canonicalBytes(_ rec: WireRecord) throws -> Data {
         let enc = JSONEncoder(); enc.outputFormatting = [.sortedKeys]
-        return try enc.encode(WireRecordPayload(record: r))
+        return try enc.encode(WireRecordPayload(record: rec))
+    }
+
+    /// Content identity for change detection. Position timestamps are excluded so an unchanged record never looks edited, a valuation's
+    /// date is compared as an instant, and fields the server fills with defaults compare equal to those defaults.
+    static func hash(_ rec: WireRecord) -> String? {
+        let epoch = APITimestamp(date: neverValued)
+        var r = rec
+        switch rec {
+        case .bankAccount(var x): x.currency = x.currency ?? "INR"; x.accountType = x.accountType ?? "savings"; r = .bankAccount(x)
+        case .balanceSnapshot(var x): x.asOf = epoch; x.currency = x.currency ?? "INR"; r = .balanceSnapshot(x)
+        case .creditCard(var x): x.currency = x.currency ?? "INR"; r = .creditCard(x)
+        case .cardSnapshot(var x): x.asOf = epoch; x.currency = x.currency ?? "INR"; r = .cardSnapshot(x)
+        case .cardTransaction(var x): x.currency = x.currency ?? "INR"; x.category = x.category ?? "other"; r = .cardTransaction(x)
+        case .sourceDocument(var x): x.note = x.note ?? ""; r = .sourceDocument(x)
+        case .statement(var x):
+            x.currency = x.currency ?? "INR"
+            for i in x.lines.indices { x.lines[i].sourceRef = x.lines[i].sourceRef ?? "" }
+            r = .statement(x)
+        case .correction(var x): x.createdBy = x.createdBy ?? "user"; r = .correction(x)
+        case .loan(var x): x.currency = x.currency ?? "INR"; x.status = x.status ?? "active"; r = .loan(x)
+        case .investmentHolding(var x): x.currency = x.currency ?? "INR"; r = .investmentHolding(x)
+        case .valuationSnapshot(var x): x.asOf = APITimestamp(date: x.asOf.date); x.currency = x.currency ?? "INR"; r = .valuationSnapshot(x)
+        case .goal(var x): x.currency = x.currency ?? "INR"; x.allocatedMinor = x.allocatedMinor ?? MinorString(0); r = .goal(x)
+        case .netWorthSnapshot(var x): x.currency = x.currency ?? "INR"; r = .netWorthSnapshot(x)
+        case .planAssumptions(var x): x.currency = x.currency ?? "INR"; r = .planAssumptions(x)
+        }
+        return (try? canonicalBytes(r)).map { Hashing.sha256Hex($0) }
     }
 }
 
-extension APITimestamp {
-    /// For records the app creates (not decoded from the server).
-    init(raw: String, date: Date) { self.raw = raw; self.date = date }
+extension FinanceData {
+    /// Gives a record a new id and repoints everything that refers to it. Used when the cloud copy was deleted (its id can't be reused)
+    /// and the user chose to keep theirs. Returns false for kinds whose id isn't stored in the app's data.
+    mutating func renameRecord(_ kind: RecordKind, from old: String, to new: String, mint: () -> String) -> Bool {
+        switch kind {
+        case .creditCard:
+            guard let i = cards.firstIndex(where: { $0.id == old }) else { return false }
+            cards[i].id = new
+            for j in entries.indices where entries[j].cardID == old { entries[j].cardID = new }
+            for j in emiPlans.indices where emiPlans[j].cardID == old { emiPlans[j].cardID = new }
+            // Statements can't be edited on the server, so ones that move to the new card become new records too.
+            for j in statements.indices where statements[j].cardID == old {
+                statements[j].cardID = new
+                for l in statements[j].lines.indices { statements[j].lines[l].cardID = new }
+                _ = renameRecord(.statement, from: statements[j].id, to: mint(), mint: mint)
+            }
+        case .statement:
+            guard let i = statements.firstIndex(where: { $0.id == old }) else { return false }
+            statements[i].id = new
+            for l in statements[i].lines.indices { statements[i].lines[l].statementID = new }
+        case .cardTransaction:
+            guard let i = entries.firstIndex(where: { $0.id == old }) else { return false }
+            entries[i].id = new
+        case .sourceDocument:
+            guard let i = sources.firstIndex(where: { $0.id == old }) else { return false }
+            sources[i].id = new
+            for j in entries.indices where entries[j].sourceID == old { entries[j].sourceID = new }
+        case .loan:
+            guard let i = emiPlans.firstIndex(where: { $0.id == old }) else { return false }
+            emiPlans[i].id = new
+        case .investmentHolding:
+            guard let i = holdings.firstIndex(where: { $0.id == old }) else { return false }
+            holdings[i].id = new
+        case .goal:
+            guard let i = goals.firstIndex(where: { $0.id == old }) else { return false }
+            goals[i].id = new
+        case .netWorthSnapshot:
+            guard let i = snapshots.firstIndex(where: { $0.id == old }) else { return false }
+            snapshots[i].id = new
+        case .bankAccount, .balanceSnapshot, .cardSnapshot, .valuationSnapshot, .correction, .planAssumptions: return false
+        }
+        return true
+    }
 }

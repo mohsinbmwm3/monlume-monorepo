@@ -30,6 +30,9 @@ struct SyncMetadata: Codable, Equatable {
         var serverVersion: Int?
         var server: Data?             // server payload (nil when deleted or unknown)
         var serverDeleted: Bool
+
+        /// Source data (statements, documents, corrections) can't be edited on the server, so a live cloud copy always stands.
+        var canKeepMine: Bool { serverDeleted || !(RecordMapper.split(key)?.0.isInsertOnly ?? true) }
     }
 
     var accountID: String?
@@ -50,9 +53,36 @@ struct SyncMetadata: Codable, Equatable {
     var lastSyncAt: Date?
     var lastError: String?
     var wipePending = false
+    /// Highest server revision seen. If the server ever reports less, its history was lost and nothing may be inferred from absence.
+    var revision: Int?
+    /// Consent was withdrawn on this device but the server hasn't confirmed it yet. Nothing syncs meanwhile.
+    var withdrawalPending: Bool?
+
+    /// Forgets everything learned from the server (a wipe, a reset, or consent withdrawal). Local records aren't touched, and nothing is
+    /// uploaded again until the user decides again.
+    mutating func forgetServerState() {
+        initialUploadApproved = false; initialChoiceMade = false
+        cursor = nil; revision = nil; epoch = nil
+        mirror = [:]; tombstones = []; outbox = []; conflicts = []; remoteOnly = [:]; unsyncable = []
+    }
 
     var pendingCount: Int { outbox.filter { $0.rejectedCode == nil }.count }
     var rejected: [OutboxEntry] { outbox.filter { $0.rejectedCode != nil } }
+}
+
+enum SyncServiceError: Error, Equatable {
+    case consentNotAcknowledged, demoData, vaultRequired, accountMismatch, notSaved, notEnabled, incompleteExport
+    var userMessage: String {
+        switch self {
+        case .consentNotAcknowledged: return "Please confirm you understand how cloud sync stores your data."
+        case .demoData: return "Demo data is never uploaded."
+        case .vaultRequired: return "Set up the encrypted vault first. Cloud sync only runs on encrypted data."
+        case .accountMismatch: return "You're signed in to a different account than the one this device syncs with. Nothing was changed."
+        case .notSaved: return "MonLume couldn't save to this device. Try again."
+        case .notEnabled: return "Cloud sync is off."
+        case .incompleteExport: return "The export was incomplete, so it was discarded. Try again."
+        }
+    }
 }
 
 enum SyncPhase: Equatable {
@@ -63,7 +93,7 @@ enum SyncPhase: Equatable {
     case blocked(SyncBlock)
     case failed(IntegrationFailure)
 
-    enum SyncBlock: Equatable { case conflicts(Int), accountMismatch, wipePending, demoData, locked }
+    enum SyncBlock: Equatable { case conflicts(Int), accountMismatch, wipePending, withdrawalPending, demoData, locked }
 }
 
 extension WireRecord {

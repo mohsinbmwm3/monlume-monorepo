@@ -33,7 +33,7 @@ struct SettingsView: View {
                 Section("Data") {
                     LabeledContent("Mode", value: store.isDemo ? "Demo data" : "Your data")
                     LabeledContent("Currency", value: "INR (₹)")
-                    LabeledContent("Storage", value: "This device only")
+                    LabeledContent("Storage", value: syncing ? "This device and cloud" : "This device only")
                     if let url = exportURL {
                         ShareLink("Share export file", item: url)
                         Button("Discard export file", role: .destructive) { discardExport() }
@@ -57,7 +57,8 @@ struct SettingsView: View {
                     if let e = store.saveError { Text(e).font(.footnote).foregroundStyle(Theme.negative) }
                 }
                 Section("Privacy") {
-                    Text("MonLume works offline. No account, no cloud sync, and no bank connection is configured. Nothing leaves this device.")
+                    Text(syncing ? "Cloud sync is on: your records are also stored on MonLume's servers, where the service can read them. No bank connection is configured."
+                                 : "MonLume works offline. Cloud sync is off and no bank connection is configured. Nothing leaves this device.")
                         .font(.footnote).foregroundStyle(.secondary)
                     LabeledContent("AI assistant", value: "Local demo assistant")
                 }
@@ -67,7 +68,7 @@ struct SettingsView: View {
                 }
                 #endif
                 Section("Planned") {
-                    Text("PDF statement import, CSV import, reminders and cloud sync are not built yet.")
+                    Text("PDF statement import, CSV import and reminders are not built yet.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
@@ -84,7 +85,8 @@ struct SettingsView: View {
         }
     }
 
-    /// Writes the export only when asked, with Data Protection, and removes it when the sheet closes.
+    private var syncing: Bool { store.sync?.enabled == true }
+
     private var vaultStatus: String {
         switch session.phase {
         case .plain: AppConfig.realDataEntryEnabled ? "Not set up" : "Off (demo only)"
@@ -98,18 +100,17 @@ struct SettingsView: View {
         }
     }
 
+    /// Writes the export only when asked, with Data Protection, and removes it when the sheet closes.
     private func prepareExport() {
         let enc = JSONEncoder(); enc.outputFormatting = [.prettyPrinted, .sortedKeys]
         do {
             let data = try enc.encode(store.data)
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent("monlume-export-\(UUID().uuidString).json")
-            try data.write(to: url, options: [.atomic, .completeFileProtection])
-            exportURL = url; exportError = nil
+            exportURL = try ExportFile.write(data, prefix: "monlume-export"); exportError = nil
         } catch { exportError = "The export file couldn't be created." }
     }
 
     private func discardExport() {
-        if let url = exportURL { try? FileManager.default.removeItem(at: url) }
+        ExportFile.discard(exportURL)
         exportURL = nil
     }
 }

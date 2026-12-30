@@ -16,6 +16,7 @@ enum IntegrationFailure: Equatable {
     case offline, timedOut, notSignedIn, syncNotEnabled
     case unsupported(String)         // the server or this app version doesn't offer it
     case invalidRequest, unreadableResponse, serverProblem
+    case signInAgain, accountUnavailable, rateLimited, wipeInProgress, notSaved
 
     var message: String {
         switch self {
@@ -27,6 +28,11 @@ enum IntegrationFailure: Equatable {
         case .invalidRequest: return "That request wasn't valid."
         case .unreadableResponse: return "The server's answer couldn't be read. The app may need an update."
         case .serverProblem: return "The server had a problem. Try again later."
+        case .signInAgain: return "Sign in again to continue."
+        case .accountUnavailable: return "This account can't be used right now. Your data on this device is unchanged."
+        case .rateLimited: return "Too many requests. Wait a moment and try again."
+        case .wipeInProgress: return "Your cloud copy is still being deleted. Try again shortly."
+        case .notSaved: return "MonLume couldn't save to this device, so sync stopped. Free up space or unlock the device, then try again."
         }
     }
 
@@ -43,6 +49,7 @@ enum IntegrationFailure: Equatable {
             }
         }
         if let api = error as? APIError { return from(api) }
+        if error as? SyncServiceError == .notSaved { return .notSaved }
         return .serverProblem
     }
 
@@ -53,6 +60,10 @@ enum IntegrationFailure: Equatable {
         case .timedOut: return .timedOut
         case .unauthenticated: return .notSignedIn
         case .forbidden(.syncNotEnabled): return .syncNotEnabled
+        case .forbidden(.reauthRequired), .forbidden(.insufficientScope): return .signInAgain
+        case .forbidden(.accountFrozen), .forbidden(.accountDeleted): return .accountUnavailable
+        case .rateLimited: return .rateLimited
+        case .wipeInProgress: return .wipeInProgress
         case .validation, .invalidRequest: return .invalidRequest
         case .notImplemented: return .unsupported("This feature")
         case .resyncRequired: return .serverProblem

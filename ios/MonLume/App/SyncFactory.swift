@@ -20,10 +20,13 @@ enum SyncFactory {
         guard let oauth = OAuthEnvironment.configuration(),
               let base = (Bundle.main.object(forInfoDictionaryKey: "MonLumeAPIBaseURL") as? String).flatMap(URL.init(string:)),
               let config = try? APIConfiguration.make(kind: .development, baseURL: base) else { return nil }
-        let session = OAuthSession(config: oauth, runner: nil, store: KeychainRefreshTokenStore())
+        let session = OAuthSession(config: oauth, runner: SystemAuthorizationRunner(), store: KeychainRefreshTokenStore())
         let client = DefaultAPIClient(configuration: config, transport: URLSessionTransport(requestTimeout: config.requestTimeout),
                                       authentication: BearerTokenAuthentication(source: session))
-        return SyncService(store: store, client: client)
+        return SyncService(store: store, client: client, auth: SyncSignIn(
+            signIn: { try await session.signIn() },
+            stepUp: { try await session.signIn(forceLogin: true, scopes: $0) },
+            signOut: { await session.signOut() }))
     }
 }
 

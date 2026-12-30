@@ -3,8 +3,9 @@ import Foundation
 /// Supplies and refreshes an OAuth 2.0 access token. The Cognito PKCE implementation is a later milestone; nothing
 /// in this milestone starts a live sign-in.
 protocol TokenSource {
-    /// A currently valid access token, or nil when signed out.
-    func accessToken() async -> String?
+    /// A currently valid access token, or nil when signed out. Throws a transport error when the token needs refreshing but the
+    /// server can't be reached: being offline is not the same as being signed out.
+    func accessToken() async throws -> String?
     /// Exchanges the refresh token for a new access token. Returns false when signed out or the refresh was refused.
     /// Refresh tokens rotate, so an implementation must persist the new one before returning true.
     func refresh() async -> Bool
@@ -15,7 +16,7 @@ struct BearerTokenAuthentication: AuthenticationProvider {
     let source: TokenSource
 
     func authenticate(_ request: URLRequest) async throws -> URLRequest {
-        guard let token = await source.accessToken(), Self.isWellFormed(token) else { throw APIError.unauthenticated }
+        guard let token = try await source.accessToken(), Self.isWellFormed(token) else { throw APIError.unauthenticated }
         var r = request
         r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         return r

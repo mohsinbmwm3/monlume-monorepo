@@ -36,7 +36,29 @@ extension Endpoints {
         Endpoint(method: .put, path: "/v1/sync/consent", body: try json(ConsentRequestDTO(state: enabled ? "enabled" : "disabled", consentVersion: version)), isIdempotent: true)
     }
     /// Removes cloud copies. Needs a recent sign-in; the local data is untouched.
-    static var wipeCloudData: Endpoint<WipeResponseDTO> { Endpoint(method: .delete, path: "/v1/sync/data", isIdempotent: false) }
+    static var wipeCloudData: Endpoint<WipeResponseDTO> { Endpoint(method: .delete, path: "/v1/sync/data", isIdempotent: false, successStatuses: [202]) }
     /// Needs a fresh sign-in with the account-delete scope.
-    static var deleteAccount: Endpoint<DeleteAccountResponseDTO> { Endpoint(method: .delete, path: "/v1/account", isIdempotent: false) }
+    static var deleteAccount: Endpoint<DeleteAccountResponseDTO> { Endpoint(method: .delete, path: "/v1/account", isIdempotent: false, successStatuses: [202]) }
+
+    /// Creates an export manifest. Needs a recent sign-in with the export scope; the server allows a few per day.
+    static var createExport: Endpoint<ExportJobDTO> {
+        Endpoint(method: .post, path: "/v1/account/export", isIdempotent: false, successStatuses: [201], validate: { try SupportedSchema.check($0.schemaVersion) })
+    }
+    static func exportPage(id: String, cursor: String?, limit: Int = 100) throws -> Endpoint<ExportPageDTO> {
+        guard OpaqueID.isValid(id) else { throw APIError.invalidRequest("export id") }
+        return Endpoint(method: .get, path: "/v1/account/export/\(id)", query: page(cursor, limit), validate: { try SupportedSchema.check($0.manifest.schemaVersion) })
+    }
+
+    /// `from` and `to` are optional inclusive statement period-end bounds.
+    static func reconciliation(cardID: String? = nil, from: APIDate? = nil, to: APIDate? = nil) throws -> Endpoint<ReconciliationDTO> {
+        if let from, let to, from > to { throw APIError.validation([APIError.Issue(path: "to", code: "before_from")]) }
+        var query: [URLQueryItem] = []
+        if let cardID {
+            guard OpaqueID.isValid(cardID) else { throw APIError.validation([APIError.Issue(path: "cardId", code: "invalid_id")]) }
+            query.append(URLQueryItem(name: "cardId", value: cardID))
+        }
+        if let from { query.append(URLQueryItem(name: "from", value: from.string)) }
+        if let to { query.append(URLQueryItem(name: "to", value: to.string)) }
+        return Endpoint(method: .get, path: "/v1/reconciliation", query: query, validate: { try SupportedSchema.check($0.schemaVersion) })
+    }
 }

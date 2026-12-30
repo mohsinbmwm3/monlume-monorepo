@@ -29,6 +29,7 @@ struct CardsView: View {
 
     private var dashboard: some View {
         FPScroll {
+            SyncStatusView()
             summary
             auditEntry
             tiles

@@ -16,6 +16,7 @@ struct MonLumeApp: App {
                 .overlay { if container.session.shielded { PrivacyShield() } }
                 .task { await container.session.start() }
                 .onChange(of: scenePhase) { _, new in Task { await container.session.scenePhaseChanged(new) }; if new != .active { container.sync?.cancel() } }
+                .onChange(of: container.session.phase) { _, new in if new == .unlocked { container.sync?.syncNow() } }
         }
     }
 

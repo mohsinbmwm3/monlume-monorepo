@@ -29,6 +29,7 @@ struct HomeView: View {
 
     private var dashboard: some View {
         FPScroll {
+            SyncStatusView()
             hero
             summaryTiles
             upcoming

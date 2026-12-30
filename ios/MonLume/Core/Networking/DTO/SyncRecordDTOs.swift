@@ -403,3 +403,66 @@ struct ConsentRequestDTO: Encodable {
 struct ConsentResponseDTO: Decodable, Equatable { var sync: MeDTO.Sync }
 struct WipeResponseDTO: Decodable, Equatable { var status: String; var syncDisabled: Bool; var message: String? }
 struct DeleteAccountResponseDTO: Decodable, Equatable { var status: String; var accessFrozen: Bool; var message: String? }
+
+// MARK: Export
+
+struct ExportJobDTO: Decodable, Equatable, SchemaVersioned {
+    var exportId: String
+    var createdAt: APITimestamp
+    var expiresAt: APITimestamp
+    var revisionAtCreation: Int
+    var recordCount: Int
+    var schemaVersion: Int
+    var status: String
+}
+
+struct ExportManifestDTO: Codable, Equatable {
+    struct Account: Codable, Equatable { var userId: String; var createdAt: APITimestamp; var status: String }
+    struct Sync: Codable, Equatable { var state: String; var consentVersion: Int?; var consentUpdatedAt: APITimestamp? }
+    var exportId: String
+    var createdAt: APITimestamp
+    var expiresAt: APITimestamp
+    var schemaVersion: Int
+    var revisionAtCreation: Int
+    var recordCount: Int
+    var currentRevision: Int
+    var consistency: String            // "live": pages read current state, not a point-in-time copy
+    var account: Account
+    var sync: Sync
+}
+
+struct ExportRecordDTO: Codable, Equatable {
+    var kind: RecordKind
+    var recordId: String
+    var version: Int
+    var schemaVersion: Int
+    var data: WireRecord
+    var createdAt: APITimestamp
+    var updatedAt: APITimestamp
+
+    enum CodingKeys: String, CodingKey { case kind, recordId, version, schemaVersion, data, createdAt, updatedAt }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try c.decode(RecordKind.self, forKey: .kind); recordId = try c.decode(String.self, forKey: .recordId)
+        version = try c.decode(Int.self, forKey: .version); schemaVersion = try c.decode(Int.self, forKey: .schemaVersion)
+        createdAt = try c.decode(APITimestamp.self, forKey: .createdAt); updatedAt = try c.decode(APITimestamp.self, forKey: .updatedAt)
+        guard let d = try ServerRecordDTO.optionalPayload(kind: kind, in: c, key: .data) else {
+            throw DecodingError.dataCorruptedError(forKey: .data, in: c, debugDescription: "export record without data")
+        }
+        data = d
+    }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(kind, forKey: .kind); try c.encode(recordId, forKey: .recordId)
+        try c.encode(version, forKey: .version); try c.encode(schemaVersion, forKey: .schemaVersion)
+        try c.encode(WireRecordPayload(record: data), forKey: .data)
+        try c.encode(createdAt, forKey: .createdAt); try c.encode(updatedAt, forKey: .updatedAt)
+    }
+}
+
+struct ExportPageDTO: Decodable, Equatable {
+    var manifest: ExportManifestDTO
+    var records: [ExportRecordDTO]
+    var nextCursor: String?
+    var hasMore: Bool
+}

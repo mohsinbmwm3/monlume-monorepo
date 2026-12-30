@@ -107,7 +107,7 @@ final class DefaultAPIClient: APIClient {
         guard data.count <= configuration.maxResponseBytes else { throw APIError.responseTooLarge }
         let status = response.statusCode
         if (200..<300).contains(status) {
-            guard status == 200, Self.isJSON(response) else { throw APIError.malformedResponse }
+            guard endpoint.successStatuses.contains(status), Self.isJSON(response) else { throw APIError.malformedResponse }
             let value: Response
             do { value = try JSONDecoder().decode(Response.self, from: data) }
             catch { throw APIError.malformedResponse }
@@ -137,6 +137,8 @@ final class DefaultAPIClient: APIClient {
         let code = envelope?.code
         switch status {
         case 400:
+            if code == "CONSENT_VERSION_MISMATCH" { return .consentOutdated }
+            if code == "INVALID_CURSOR" { return .resyncRequired }        // e.g. the server's cursor key rotated: rebuild from a snapshot
             let issues = (envelope?.issues ?? []).map { APIError.Issue(path: $0.path ?? "", code: $0.code ?? "") }
             return .validation(issues)
         case 401: return .unauthenticated
@@ -150,7 +152,8 @@ final class DefaultAPIClient: APIClient {
             default: return .forbidden(.other)
             }
         case 404: return .notFound
-        case 410: return .resyncRequired
+        case 409 where code == "WIPE_IN_PROGRESS": return .wipeInProgress
+        case 410: return code == "EXPORT_EXPIRED" ? .exportExpired : .resyncRequired
         case 429: return .rateLimited(retryAfter: retryAfter.flatMap { Double($0.trimmingCharacters(in: .whitespaces)) })
         case 501: return .notImplemented
         case 500...599: return .server(status: status, code: code, requestID: envelope?.requestId)

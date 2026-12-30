@@ -111,6 +111,8 @@ actor OAuthSession: TokenSource {
     private var accessToken_: String?
     private var expiry: Date?
     private var refreshTask: Task<Bool, Never>?
+    private var transportFailure: APIError?          // why the last refresh couldn't reach the server, if it couldn't
+    private var session = 0                          // changes on sign-in and sign-out, so a late refresh can't restore an old session
     private let now: () -> Date
 
     init(config: OAuthConfiguration, runner: AuthorizationSessionRunner?, store: RefreshTokenStore,
@@ -128,13 +130,15 @@ actor OAuthSession: TokenSource {
         let code = try CallbackValidator.code(from: callback, request: req, config: config)
         let tokens = try await tokenRequest(["grant_type": "authorization_code", "client_id": config.clientID, "code": code,
                                               "redirect_uri": config.redirectURI.absoluteString, "code_verifier": req.verifier])
+        session += 1
         try accept(tokens, persistRefresh: !forceLogin)           // a step-up session is never persisted
     }
 
-    func accessToken() async -> String? {
+    func accessToken() async throws -> String? {
         if let t = accessToken_, let e = expiry, e.timeIntervalSince(now()) > 60 { return t }
-        _ = await refresh()                                        // refresh about a minute before the 10-minute expiry
-        return accessToken_
+        if await refresh() { return accessToken_ }                 // refresh about a minute before the 10-minute expiry
+        if let f = transportFailure { throw f }
+        return nil
     }
 
     func refresh() async -> Bool {
@@ -147,21 +151,29 @@ actor OAuthSession: TokenSource {
     }
 
     private func performRefresh() async -> Bool {
+        transportFailure = nil
         guard let refresh = try? store.loadRefreshToken() else { return false }
+        let mine = session
         do {
             let t = try await tokenRequest(["grant_type": "refresh_token", "client_id": config.clientID, "refresh_token": refresh])
+            guard mine == session else { return false }            // signed out (or in again) while waiting: drop the late answer
             try accept(t, persistRefresh: true)                    // the rotated refresh token is saved BEFORE the new access token is used
             return true
         } catch {
+            guard mine == session else { return false }
             accessToken_ = nil; expiry = nil
+            if let u = error as? URLError { transportFailure = DefaultAPIClient.map(u) }
             if case OAuthError.tokenRejected = error { try? store.deleteRefreshToken() }   // revoked or already rotated: sign out locally, keep local data
             return false
         }
     }
 
+    /// Forgets the session on this device first, then asks the server to revoke it (best effort: being offline can't keep someone signed in).
     func signOut() async {
-        if let r = try? store.loadRefreshToken() { _ = try? await tokenRequestRaw(config.revocationEndpoint, ["token": r, "client_id": config.clientID]) }
+        let r = try? store.loadRefreshToken()
+        session += 1
         try? store.deleteRefreshToken(); accessToken_ = nil; expiry = nil
+        if let r { _ = try? await tokenRequestRaw(config.revocationEndpoint, ["token": r, "client_id": config.clientID]) }
     }
 
     private func accept(_ t: TokenResponse, persistRefresh: Bool) throws {

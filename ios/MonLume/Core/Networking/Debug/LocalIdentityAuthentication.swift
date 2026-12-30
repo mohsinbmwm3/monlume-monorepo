@@ -14,11 +14,18 @@ final class LocalIdentityAuthentication: AuthenticationProvider {
     /// nil sends no identity at all, which the mock answers with 401.
     var identity: Identity?
 
-    init(identity: Identity?) { self.identity = identity }
+    /// A throwaway synthetic user ("e2e-…") for end-to-end tests, so each run gets its own empty account. Takes precedence over `identity`.
+    private let syntheticUser: String?
+    /// Pretend the last interactive sign-in was this many seconds ago (exercises REAUTH_REQUIRED).
+    var signInAge: Int?
+
+    init(identity: Identity?) { self.identity = identity; syntheticUser = nil }
+    init(syntheticUser: String) { identity = nil; self.syntheticUser = syntheticUser }
 
     func authenticate(_ request: URLRequest) async throws -> URLRequest {
         var r = request
-        if let identity { r.setValue(identity.rawValue, forHTTPHeaderField: "x-local-identity") }
+        if let who = syntheticUser ?? identity?.rawValue { r.setValue(who, forHTTPHeaderField: "x-local-identity") }
+        if let signInAge { r.setValue(String(signInAge), forHTTPHeaderField: "x-local-auth-age") }
         return r
     }
 

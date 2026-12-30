@@ -20,6 +20,9 @@ enum APIError: Error, Equatable {
     case notFound
     case notImplemented
     case resyncRequired                     // 410: the cursor is no longer valid; fetch a snapshot
+    case consentOutdated                    // the server needs consent to a newer text than this app version shows
+    case wipeInProgress                     // 409: cloud data removal hasn't finished
+    case exportExpired                      // 410 on an export page
     case rateLimited(retryAfter: TimeInterval?)
     case server(status: Int, code: String?, requestID: String?)
     case unexpectedStatus(Int)
@@ -52,6 +55,9 @@ enum APIError: Error, Equatable {
         case .notFound: return "That wasn't found."
         case .notImplemented: return "This feature isn't available yet."
         case .resyncRequired: return "Your cloud copy was reset. MonLume will refresh it."
+        case .consentOutdated: return "The cloud sync terms have changed. Update MonLume to continue."
+        case .wipeInProgress: return "Your cloud copy is still being deleted. Try again shortly."
+        case .exportExpired: return "That export expired. Request a new one."
         case .rateLimited: return "Too many requests. Wait a moment and try again."
         case .server, .unexpectedStatus, .transport: return "The server had a problem. Try again later."
         case .malformedResponse, .responseTooLarge: return "The server's answer couldn't be read."

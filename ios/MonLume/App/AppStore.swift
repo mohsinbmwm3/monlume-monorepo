@@ -16,6 +16,7 @@ final class AppStore {
     var sync: SyncMetadata?
 
     @ObservationIgnored private var repo: FinanceRepository
+    var encryptsAtRest: Bool { repo.encryptsAtRest }
 
     init(repo: FinanceRepository = FileRepository()) {
         self.repo = repo
@@ -37,14 +38,18 @@ final class AppStore {
     }
 
     /// Persists the current state. Refuses while the store is in a failed state, and reports (never hides) errors.
-    func save() {
-        guard storeFailure == nil else { return }
+    /// Returns false when nothing was written, so sync never treats an unsaved step as durable.
+    @discardableResult
+    func save() -> Bool {
+        guard storeFailure == nil else { return false }
         do {
             if var meta = sync, !isDemo { SyncCapture.capture(data: data, meta: &meta); sync = meta }   // outbox entry and data change commit together
             try repo.save(PersistedState(hasOnboarded: hasOnboarded, isDemo: isDemo, data: data, prefs: prefs, sync: sync))
             saveError = nil
+            return true
         } catch {
             saveError = "Your latest change couldn't be saved. It's still on screen, but may be lost if the app closes."
+            return false
         }
     }
 
@@ -89,9 +94,11 @@ final class AppStore {
 
     // MARK: Lifecycle
 
-    func startDemo() { data = DemoSeed.make(); isDemo = true; hasOnboarded = true; save() }
-    func startEmpty() { data = .empty; data.asOf = Date(); isDemo = false; hasOnboarded = true; save() }
-    func resetDemo() { data = DemoSeed.make(); isDemo = true; save() }
+    // Replacing the whole data set also unlinks sync: otherwise the next capture would read "everything is gone" as deletions to
+    // send to the cloud.
+    func startDemo() { sync = nil; data = DemoSeed.make(); isDemo = true; hasOnboarded = true; save() }
+    func startEmpty() { sync = nil; data = .empty; data.asOf = Date(); isDemo = false; hasOnboarded = true; save() }
+    func resetDemo() { sync = nil; data = DemoSeed.make(); isDemo = true; save() }
     func deleteAllData() {
         do { try repo.wipe() } catch { saveError = "Stored data couldn't be removed. Nothing was changed."; return }
         data = .empty; isDemo = false; hasOnboarded = false; prefs = Preferences(); sync = nil; storeFailure = nil

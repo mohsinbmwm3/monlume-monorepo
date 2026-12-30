@@ -34,6 +34,7 @@ struct WealthView: View {
 
     private var dashboard: some View {
         FPScroll {
+            SyncStatusView()
             hero
             performance
             allocation

@@ -1,139 +1,282 @@
 import Foundation
 import Observation
 
+/// Interactive sign-in, when the build has it. The local mock doesn't need any.
+struct SyncSignIn {
+    var signIn: () async throws -> Void
+    /// A fresh sign-in with exactly these scopes, for wiping, exporting or deleting.
+    var stepUp: (_ scopes: [String]) async throws -> Void
+    var signOut: () async -> Void
+}
+
 /// Orchestrates consent, push, pull, snapshot resync, conflicts and cloud lifecycle against the backend.
 ///
 /// Guarantees (and limits):
 ///  - Local edits become outbox entries inside `AppStore.save()`, in the same encrypted commit as the edit.
 ///  - Every mutation keeps one durable UUID for all retries; a push whose answer was lost is simply sent again.
 ///  - A pulled page is applied to local data and the cursor/mirror advance in ONE `AppStore.save()`; a crash re-pulls the same page.
-///  - Nothing is uploaded until the user has consented AND chosen to upload existing data.
-///  - Stale mutations (baseVersion > 0) can never recreate deleted or wiped records: the server answers `conflict`, and the
-///    client turns that into a user decision. Deleted ids are never reused.
+///  - If a step can't be saved, sync stops there. Nothing is sent whose "sent" mark isn't on disk.
+///  - Nothing is uploaded until the user has consented AND chosen to upload existing data, and only from the encrypted vault.
+///  - If the server's history restarts (wipe, reset), local data stays and the user decides again. Absence is then never read as deletion.
+///  - Stale mutations can never recreate deleted records: the server answers `conflict`, which becomes a user decision.
 ///  - The client cannot repair server-side limits (non-transactional snapshots, read-then-write statement uniqueness).
 @Observable
 @MainActor
 final class SyncService {
-    private(set) var phase: SyncPhase = .off
-    private(set) var progress: String?
+    /// The consent text this app version shows. A newer required version needs an app update.
+    static let supportedConsentVersion = 1
+
+    /// Set while something is running or after it failed; otherwise the phase follows from what's stored.
+    private var activity: SyncPhase?
+    private(set) var isBusy = false
 
     @ObservationIgnored private let store: AppStore
     @ObservationIgnored private let client: APIClient
+    @ObservationIgnored private let auth: SyncSignIn?
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private let now: () -> Date
-    @ObservationIgnored private let requiredConsentVersionFallback = 1
 
-    init(store: AppStore, client: APIClient, now: @escaping () -> Date = Date.init) {
-        self.store = store; self.client = client; self.now = now
-        refreshPhase()
+    /// The server's records restarted since this device last synced.
+    private struct HistoryLost: Error { var epoch: Int }
+
+    init(store: AppStore, client: APIClient, auth: SyncSignIn? = nil, now: @escaping () -> Date = Date.init) {
+        self.store = store; self.client = client; self.auth = auth; self.now = now
     }
 
     var meta: SyncMetadata? { store.sync }
-    var isBusy: Bool { task != nil }
+    var canSignIn: Bool { auth != nil }
+
+    var phase: SyncPhase {
+        if store.storeFailure != nil { return .blocked(.locked) }
+        if let activity { return activity }
+        guard let m = store.sync else { return .off }
+        if m.withdrawalPending == true { return .blocked(.withdrawalPending) }
+        if m.wipePending { return .blocked(.wipePending) }
+        guard m.enabled else { return .off }
+        guard m.initialChoiceMade else { return .needsUploadDecision }
+        return m.conflicts.isEmpty ? .idle : .blocked(.conflicts(m.conflicts.count))
+    }
+
+    private func commit(_ m: SyncMetadata?) throws {
+        store.sync = m
+        guard store.save() else { throw SyncServiceError.notSaved }
+    }
+
+    // MARK: Account
+
+    func signIn() async throws {
+        guard let auth else { return }
+        try await auth.signIn(); activity = nil
+    }
+
+    /// Stops using the current account on this device, for example to switch to another. Local records and the cloud copy both stay.
+    /// The next account starts from nothing: its own consent, its own upload decision.
+    func unlinkAccount() async throws {
+        cancel(); activity = nil
+        try commit(nil)
+        await auth?.signOut()
+    }
+
+    /// Who the server says we are, refusing to go on if it isn't the account this device is linked to.
+    private func linkedAccount() async throws -> MeDTO {
+        let me = try await client.send(Endpoints.me)
+        try SupportedSchema.check(me.schemaVersion)
+        if let id = store.sync?.accountID, id != me.user.userId { throw SyncServiceError.accountMismatch }
+        guard me.user.status == "active" else { throw APIError.forbidden(.accountFrozen) }
+        return me
+    }
+
+    /// Runs a sensitive request. If the server wants a recent sign-in, signs in once more, re-checks it's the same person, and retries once.
+    private func sensitive<T>(scopes: [String], _ work: () async throws -> T) async throws -> T {
+        _ = try await linkedAccount()
+        do { return try await work() }
+        catch let e as APIError where e == .forbidden(.reauthRequired) || e == .forbidden(.insufficientScope) {
+            guard let auth else { throw e }
+            try await auth.stepUp(["monlume/read"] + scopes)
+            _ = try await linkedAccount()
+            return try await work()
+        }
+    }
 
     // MARK: Consent
 
     /// Explicit, versioned consent. Enabling does NOT upload anything: the user must still choose what to do with existing data.
     func enableSync(acknowledgingServerReadable: Bool) async throws {
-        guard acknowledgingServerReadable else { throw APIError.invalidRequest("consent not acknowledged") }
-        guard !store.isDemo else { setPhase(.blocked(.demoData)); throw APIError.invalidRequest("demo data") }
-        let me = try await client.send(Endpoints.me)
-        try SupportedSchema.check(me.schemaVersion)
-        let version = me.sync.requiredConsentVersion ?? requiredConsentVersionFallback
+        guard acknowledgingServerReadable else { throw SyncServiceError.consentNotAcknowledged }
+        guard !store.isDemo else { throw SyncServiceError.demoData }
+        guard store.encryptsAtRest, store.storeFailure == nil else { throw SyncServiceError.vaultRequired }
+        cancel()
+        let me: MeDTO
+        do { me = try await linkedAccount() }
+        catch APIError.unauthenticated where auth != nil { try await auth?.signIn(); me = try await linkedAccount() }
+        let version = me.sync.requiredConsentVersion ?? Self.supportedConsentVersion
+        guard version <= Self.supportedConsentVersion else { throw APIError.consentOutdated }
         let res = try await client.send(try Endpoints.consent(enabled: true, version: version))
         var m = store.sync ?? SyncMetadata()
-        if let old = m.accountID, old != me.user.userId { setPhase(.blocked(.accountMismatch)); throw APIError.invalidRequest("account mismatch") }
+        if m.epoch != res.sync.epoch { m.forgetServerState() }
+        m.initialChoiceMade = false; m.initialUploadApproved = false          // turning sync on again always asks again
         m.accountID = me.user.userId; m.enabled = res.sync.state == "enabled"; m.consentVersion = res.sync.consentVersion
-        m.epoch = res.sync.epoch; m.wipePending = res.sync.wipePending
-        store.sync = m; store.save()
-        refreshPhase()
+        m.epoch = res.sync.epoch; m.wipePending = res.sync.wipePending; m.withdrawalPending = nil; m.lastError = nil
+        activity = nil
+        try commit(m)
     }
 
-    /// Withdraws consent: stops syncing and drops the outbox and mirror. Local data is untouched; cloud data stays until a wipe.
+    /// Withdraws consent. Syncing stops on this device immediately, online or not; the server is told now or, if it can't be reached,
+    /// on the next attempt. Local data is untouched; cloud data stays until a wipe.
     func withdrawConsent() async throws {
         cancel()
-        let version = store.sync?.consentVersion ?? requiredConsentVersionFallback
-        _ = try await client.send(try Endpoints.consent(enabled: false, version: version))
         guard var m = store.sync else { return }
-        m.enabled = false; m.initialUploadApproved = false; m.outbox = []; m.conflicts = []; m.mirror = [:]; m.cursor = nil; m.remoteOnly = [:]
-        store.sync = m; store.save(); refreshPhase()
+        m.forgetServerState(); m.enabled = false; m.withdrawalPending = true; m.lastError = nil
+        activity = nil
+        try commit(m)
+        try await finishWithdrawal()
+    }
+
+    private func finishWithdrawal() async throws {
+        _ = try await linkedAccount()
+        _ = try await client.send(try Endpoints.consent(enabled: false, version: store.sync?.consentVersion ?? Self.supportedConsentVersion))
+        guard var m = store.sync, m.withdrawalPending == true else { return }
+        m.withdrawalPending = nil
+        try commit(m)
     }
 
     func approveInitialUpload(_ upload: Bool) {
         guard var m = store.sync, m.enabled else { return }
         m.initialUploadApproved = upload; m.initialChoiceMade = true
+        activity = nil
         store.sync = m
         store.save()                         // with upload approved, this save also queues the existing local data
-        refreshPhase()
     }
 
     /// Deletes the cloud copies (sync is switched off by the server). Local data is kept. Needs a recent sign-in.
     func wipeCloud() async throws {
         cancel()
-        _ = try await client.send(Endpoints.wipeCloudData)
+        _ = try await sensitive(scopes: ["monlume/write"]) { try await client.send(Endpoints.wipeCloudData) }
         guard var m = store.sync else { return }
-        m.enabled = false; m.initialUploadApproved = false; m.outbox = []; m.conflicts = []; m.mirror = [:]; m.cursor = nil
-        m.remoteOnly = [:]; m.tombstones = []; m.wipePending = true
-        store.sync = m; store.save(); refreshPhase()
+        m.forgetServerState(); m.enabled = false; m.wipePending = true; m.lastError = nil
+        activity = nil
+        try commit(m)
     }
 
-    /// Freezes the account on the server. Needs a fresh sign-in with the account-delete scope. Local data is kept.
+    /// Freezes the account on the server, which then removes its data. Needs a fresh sign-in. Local data is kept.
     func deleteAccount() async throws {
         cancel()
-        _ = try await client.send(Endpoints.deleteAccount)
-        store.sync = SyncMetadata(); store.save(); setPhase(.off)
+        _ = try await sensitive(scopes: ["monlume/account-delete"]) { try await client.send(Endpoints.deleteAccount) }
+        activity = nil
+        try commit(nil)
+        await auth?.signOut()
+    }
+
+    // MARK: Export and reconciliation
+
+    /// Downloads everything the server holds for this account. All pages or nothing: a partial export is never handed over.
+    func exportCloudData() async throws -> CloudExport {
+        guard store.sync?.accountID != nil else { throw SyncServiceError.notEnabled }
+        return try await sensitive(scopes: ["monlume/export"]) {
+            let job = try await client.send(Endpoints.createExport)
+            var records: [ExportRecordDTO] = [], seen = Set<String>(), cursor: String?, last: ExportManifestDTO?
+            for _ in 0..<500 {
+                let page = try await client.send(try Endpoints.exportPage(id: job.exportId, cursor: cursor))
+                guard page.manifest.account.userId == store.sync?.accountID else { throw SyncServiceError.accountMismatch }
+                for r in page.records where seen.insert(RecordMapper.key(r.kind, r.recordId)).inserted { records.append(r) }
+                last = page.manifest
+                guard page.hasMore else { break }
+                guard let next = page.nextCursor, next != cursor else { throw SyncServiceError.incompleteExport }
+                cursor = next
+            }
+            guard let manifest = last, manifest.exportId == job.exportId else { throw SyncServiceError.incompleteExport }
+            // Pages read live data, so counts may move if something changed meanwhile. If nothing did, they must agree.
+            if manifest.currentRevision == manifest.revisionAtCreation, records.count != manifest.recordCount { throw SyncServiceError.incompleteExport }
+            return CloudExport(manifest: manifest, records: records)
+        }
+    }
+
+    /// Has the server check the uploaded statements and compares its answer with this device's own check.
+    func reconcileWithCloud(cardID: String? = nil) async throws -> [CloudReconciliation.Row] {
+        guard store.sync?.enabled == true else { throw SyncServiceError.notEnabled }
+        _ = try await linkedAccount()
+        let server = try await client.send(try Endpoints.reconciliation(cardID: cardID))
+        let statements = store.data.statements.filter { cardID == nil || $0.cardID == cardID }
+        return CloudReconciliation.compare(local: Reconciliation.reconcile(statements), server: server.results)
     }
 
     // MARK: Running
 
     func syncNow() {
-        guard task == nil, let m = store.sync, m.enabled else { return }
-        guard !store.isDemo else { setPhase(.blocked(.demoData)); return }
-        guard store.storeFailure == nil else { setPhase(.blocked(.locked)); return }
+        guard task == nil, let m = store.sync, m.enabled || m.wipePending || m.withdrawalPending == true else { return }
+        guard !store.isDemo else { activity = .blocked(.demoData); return }
+        guard store.storeFailure == nil, store.encryptsAtRest else { return }
         generation += 1; let g = generation
+        isBusy = true; activity = nil
         task = Task { [weak self] in
             await self?.run(generation: g)
-            if let self, self.generation == g { self.task = nil; self.progress = nil }
+            if let self, self.generation == g { self.task = nil; self.isBusy = false }
         }
     }
 
     /// Stops in-flight work (account switch, lock, sign-out). Persisted outbox state is untouched.
-    func cancel() { task?.cancel(); task = nil; generation += 1; progress = nil; refreshPhase() }
+    func cancel() {
+        task?.cancel(); task = nil; generation += 1; isBusy = false
+        if case .syncing = activity { activity = nil }
+    }
 
-    /// Waits for the current run (for tests and for "sync now" buttons that need to await).
+    /// Waits for the current run (for tests and for buttons that need to await).
     func waitUntilIdle() async { if let t = task { await t.value } }
 
     private func current(_ g: Int) -> Bool { g == generation && !Task.isCancelled }
 
     private func run(generation g: Int) async {
         do {
-            setPhase(.syncing("Checking your account")); progress = "Checking your account"
-            let me = try await client.send(Endpoints.me)
-            guard current(g) else { return }
-            try SupportedSchema.check(me.schemaVersion)
-            guard var m = store.sync else { return }
-            if let id = m.accountID, id != me.user.userId { setPhase(.blocked(.accountMismatch)); return }
-            guard me.sync.state == "enabled" else {
-                m.enabled = false; m.wipePending = me.sync.wipePending; store.sync = m; store.save()
-                setPhase(me.sync.wipePending ? .blocked(.wipePending) : .off); return
+            activity = .syncing("Checking your account")
+            if store.sync?.withdrawalPending == true {
+                try await finishWithdrawal()
+                if current(g) { activity = nil }
+                return
             }
-            if let e = m.epoch, e != me.sync.epoch { m.epoch = me.sync.epoch; m.cursor = nil; store.sync = m }   // new epoch: resync from a snapshot
-            guard m.initialChoiceMade else { setPhase(.needsUploadDecision); return }     // nothing moves until the user chooses
+            let me = try await linkedAccount()
+            guard current(g), var m = store.sync else { return }
+            guard me.sync.state == "enabled" else {
+                // Wiped or switched off, here or on another device.
+                if me.sync.wipePending || m.epoch != me.sync.epoch { m.forgetServerState() }
+                m.enabled = false; m.wipePending = me.sync.wipePending
+                activity = nil
+                try commit(m); return
+            }
+            if let e = m.epoch, e != me.sync.epoch { throw HistoryLost(epoch: me.sync.epoch) }
+            guard m.initialChoiceMade else { activity = nil; return }              // nothing moves until the user chooses
 
             // Capture first so edits made while offline are queued, then push, then pull (pull also detects what push raced with).
-            if var meta = store.sync { SyncCapture.capture(data: store.data, meta: &meta, now: now()); store.sync = meta; store.save() }
-            if store.sync?.initialUploadApproved == true || (store.sync?.outbox.isEmpty == false) { try await push(generation: g) }
+            m.epoch = me.sync.epoch; m.wipePending = false
+            try commit(m)
+            if m.initialUploadApproved { try await push(generation: g) }
             guard current(g) else { return }
             try await pull(generation: g)
-            guard current(g) else { return }
-            guard var done = store.sync else { return }
-            done.lastSyncAt = now(); done.lastError = nil; store.sync = done; store.save()
-            refreshPhase()
+            guard current(g), var done = store.sync else { return }
+            done.lastSyncAt = now(); done.lastError = nil
+            try commit(done)
+            activity = nil
+        } catch let lost as HistoryLost {
+            guard current(g), var m = store.sync else { return }
+            m.forgetServerState(); m.epoch = lost.epoch
+            m.lastError = "Your cloud copy was reset. Your data on this device is safe. Choose again what to upload."
+            activity = nil
+            store.sync = m; store.save()
+        } catch SyncServiceError.accountMismatch {
+            if current(g) { activity = .blocked(.accountMismatch) }
         } catch {
             guard current(g) else { return }
-            handle(error)
+            guard let f = IntegrationFailure.from(error) else { activity = nil; return }
+            if var m = store.sync { m.lastError = f.message; store.sync = m }
+            activity = .failed(f)
         }
+    }
+
+    /// Notices a server whose history restarted: a new epoch, or a revision lower than one already seen.
+    private func checkHistory(_ m: inout SyncMetadata, epoch: Int, revision: Int) throws {
+        if let e = m.epoch, e != epoch { throw HistoryLost(epoch: epoch) }
+        if let r = m.revision, revision < r { throw HistoryLost(epoch: epoch) }
+        m.epoch = epoch; m.revision = revision
     }
 
     // MARK: Push
@@ -150,11 +293,15 @@ final class SyncService {
         var batch: [SyncMetadata.OutboxEntry] = []
         for e in ready {
             guard batch.count < Endpoints.SyncLimits.maxMutationsPerBatch else { break }
-            let trial = batch + [e]
-            if let dtos = try? trial.map(dto), let body = try? JSONEncoder().encode(PushRequestDTO(mutations: dtos)), body.count > Endpoints.SyncLimits.maxRequestBytes { break }
+            if !fits(batch + [e]) { break }
             batch.append(e)
         }
         return batch
+    }
+
+    private func fits(_ entries: [SyncMetadata.OutboxEntry]) -> Bool {
+        guard let dtos = try? entries.map(dto), let body = try? JSONEncoder().encode(PushRequestDTO(mutations: dtos)) else { return false }
+        return body.count <= Endpoints.SyncLimits.maxRequestBytes
     }
 
     private func dto(_ e: SyncMetadata.OutboxEntry) throws -> PushMutationDTO {
@@ -164,136 +311,203 @@ final class SyncService {
     }
 
     private func push(generation g: Int) async throws {
-        while current(g), let m = store.sync {
+        var contended = 0
+        while current(g), var m = store.sync {
+            // One record too big for any request must not hold up the rest.
+            for i in m.outbox.indices where m.outbox[i].rejectedCode == nil && !fits([m.outbox[i]]) { m.outbox[i].rejectedCode = "TOO_LARGE" }
             let batch = nextBatch(m)
-            if batch.isEmpty { return }
-            setPhase(.syncing("Uploading \(m.pendingCount) changes")); progress = "Uploading \(m.pendingCount) changes"
+            if batch.isEmpty { try commit(m); return }
+            activity = .syncing("Uploading \(m.pendingCount) change\(m.pendingCount == 1 ? "" : "s")")
             // Mark as possibly sent BEFORE the request so a crash mid-flight never re-ids or edits an entry the server may have applied.
-            var marked = m
-            for i in marked.outbox.indices where batch.contains(where: { $0.id == marked.outbox[i].id }) { marked.outbox[i].sentOnce = true; marked.outbox[i].attempts += 1 }
-            store.sync = marked; store.save()
-            let response: PushResponseDTO
-            response = try await client.send(try Endpoints.push(try batch.map(dto)))     // on failure the entries stay queued with their ids
+            let ids = Set(batch.map(\.id))
+            for i in m.outbox.indices where ids.contains(m.outbox[i].id) { m.outbox[i].sentOnce = true; m.outbox[i].attempts += 1 }
+            try commit(m)
+            let response = try await client.send(try Endpoints.push(try batch.map(dto)))     // on failure the entries stay queued with their ids
             guard current(g) else { return }
-            try apply(results: response, for: batch)
+            if try apply(response, to: batch) {
+                contended += 1
+                guard contended < 3 else { throw APIError.server(status: 409, code: "CONTENTION", requestID: nil) }
+                try await Task.sleep(nanoseconds: UInt64(contended) * 200_000_000)
+            } else { contended = 0 }
         }
     }
 
-    private func apply(results: PushResponseDTO, for batch: [SyncMetadata.OutboxEntry]) throws {
-        guard var m = store.sync else { return }
-        guard results.results.count == batch.count else { throw APIError.malformedResponse }
-        for (entry, res) in zip(batch, results.results) {
-            guard res.mutationId == entry.id || res.mutationId == nil else { throw APIError.malformedResponse }
-            guard let idx = m.outbox.firstIndex(where: { $0.id == entry.id }) else { continue }
+    /// Settles a batch. Returns true if the server was too busy with concurrent writes to decide on some of it (those stay queued as they are).
+    private func apply(_ response: PushResponseDTO, to batch: [SyncMetadata.OutboxEntry]) throws -> Bool {
+        guard var m = store.sync else { return false }
+        guard response.results.count == batch.count else { throw APIError.malformedResponse }
+        try checkHistory(&m, epoch: response.epoch, revision: response.highWaterRevision)
+        var contended = false, stopped = false, acceptedUpsert = false
+        for (sent, res) in zip(batch, response.results) {
+            guard res.mutationId == nil || res.mutationId == sent.id else { throw APIError.malformedResponse }
+            guard let idx = m.outbox.firstIndex(where: { $0.id == sent.id }) else { continue }
+            let entry = m.outbox[idx], code = res.error?.code
             switch res.status {
             case .accepted, .duplicate:
-                if entry.operation == .delete {
-                    m.mirror[entry.key] = nil
-                    if !m.tombstones.contains(entry.key) { m.tombstones.append(entry.key) }
-                } else if let v = res.version, let bytes = entry.payload, let h = entry.hash {
-                    m.mirror[entry.key] = .init(version: v, hash: h, json: bytes)
+                m.outbox.remove(at: idx)
+                if entry.operation == .delete { bury(entry.key, &m) }
+                else if let v = res.version, let bytes = entry.payload, let h = entry.hash {
+                    acceptedUpsert = true
+                    if (m.mirror[entry.key]?.version ?? 0) < v { m.mirror[entry.key] = .init(version: v, hash: h, json: bytes) }
                 }
-                m.outbox.remove(at: idx)
+            case .conflict where code == "CONTENTION": contended = true
             case .conflict:
-                let serverBytes = res.serverRecord?.data.flatMap { try? RecordMapper.canonicalBytes($0, includeAsOf: true) }
-                m.conflicts.append(.init(id: entry.id, key: entry.key, code: res.error?.code ?? "VERSION_CONFLICT", operation: entry.operation, mine: entry.payload,
-                                         serverVersion: res.serverRecord?.version, server: serverBytes, serverDeleted: res.serverRecord?.deleted ?? (res.error?.code == "RECORD_DELETED")))
                 m.outbox.remove(at: idx)
+                let live = res.serverRecord.flatMap { $0.deleted ? nil : $0 }
+                if entry.operation == .delete && live == nil { bury(entry.key, &m); continue }       // already gone: that's what was wanted
+                if let live, let rec = live.data, let mirrored = Self.mirrored(rec, version: live.version) {
+                    if entry.operation == .upsert, matchesLocal(rec, key: entry.key, m) { m.mirror[entry.key] = mirrored; continue }   // same content: nothing to decide
+                    addConflict(.init(id: entry.id, key: entry.key, code: code ?? "VERSION_CONFLICT", operation: entry.operation, mine: entry.payload,
+                                      serverVersion: live.version, server: mirrored.json, serverDeleted: false), &m)
+                } else {
+                    addConflict(.init(id: entry.id, key: entry.key, code: code ?? "RECORD_DELETED", operation: entry.operation, mine: entry.payload,
+                                      serverVersion: nil, server: nil, serverDeleted: true), &m)
+                }
             case .invalid:
-                if res.error?.code == "SYNC_NOT_ENABLED" || res.error?.code == "ACCOUNT_INACTIVE" { m.outbox[idx].sentOnce = false; throw APIError.forbidden(.syncNotEnabled) }
-                m.outbox[idx].rejectedCode = res.error?.code ?? "INVALID"
+                switch code {
+                case "SYNC_NOT_ENABLED", "ACCOUNT_INACTIVE": stopped = true
+                case "NOT_FOUND" where entry.operation == .delete: m.outbox.remove(at: idx); bury(entry.key, &m)
+                case "IDEMPOTENCY_KEY_REUSED": m.outbox[idx].id = UUID().uuidString.lowercased(); m.outbox[idx].sentOnce = false
+                default: m.outbox[idx].rejectedCode = code ?? "INVALID"
+                }
             }
         }
-        m.epoch = results.epoch
-        store.sync = m; store.save()
+        // Something a refused record pointed at may exist now.
+        if acceptedUpsert {
+            for i in m.outbox.indices where m.outbox[i].rejectedCode == "REFERENCE_NOT_FOUND" {
+                m.outbox[i].rejectedCode = nil; m.outbox[i].sentOnce = false; m.outbox[i].id = UUID().uuidString.lowercased()
+            }
+        }
+        try commit(m)
+        if stopped { throw APIError.forbidden(.syncNotEnabled) }
+        return contended
+    }
+
+    private func bury(_ key: String, _ m: inout SyncMetadata) {
+        m.mirror[key] = nil; m.remoteOnly[key] = nil
+        if !m.tombstones.contains(key) { m.tombstones.append(key) }
+    }
+    private func addConflict(_ c: SyncMetadata.Conflict, _ m: inout SyncMetadata) {
+        m.conflicts.removeAll { $0.key == c.key }
+        m.conflicts.append(c)
+    }
+    private static func mirrored(_ rec: WireRecord, version: Int) -> SyncMetadata.Mirrored? {
+        guard let bytes = try? RecordMapper.canonicalBytes(rec), let h = RecordMapper.hash(rec) else { return nil }
+        return .init(version: version, hash: h, json: bytes)
+    }
+    /// Whether this device's current value, plus the fields only the server has, is what the server holds.
+    private func matchesLocal(_ server: WireRecord, key: String, _ m: SyncMetadata) -> Bool {
+        var prior = SyncCapture.priorRecords(m); prior[key] = server
+        guard let mine = RecordMapper.toWire(store.data, prior: prior, tombstones: Set(m.tombstones), now: now()).records[key] else { return false }
+        return RecordMapper.hash(mine) == RecordMapper.hash(server)
     }
 
     // MARK: Pull and snapshot
 
     private func pull(generation g: Int) async throws {
-        if store.sync?.cursor == nil && (store.sync?.mirror.isEmpty ?? true) { try await snapshotResync(generation: g); return }
-        while current(g) {
-            let cursor = store.sync?.cursor
-            setPhase(.syncing("Downloading changes")); progress = "Downloading changes"
+        if store.sync?.cursor == nil { try await snapshotResync(generation: g) }
+        while current(g), let cursor = store.sync?.cursor {
+            activity = .syncing("Downloading changes")
             let page: PullResponseDTO
             do { page = try await client.send(Endpoints.pull(cursor: cursor)) }
-            catch APIError.resyncRequired { try await snapshotResync(generation: g); return }
+            catch APIError.resyncRequired {
+                guard current(g) else { return }
+                try await snapshotResync(generation: g); continue
+            }
             guard current(g) else { return }
             try applyPulled(page)
             if !page.hasMore { return }
+            guard page.nextCursor != cursor else { throw APIError.malformedResponse }
         }
     }
 
     /// Applies a page to the mirror and local data, and advances the cursor, in one commit.
     private func applyPulled(_ page: PullResponseDTO) throws {
         guard var m = store.sync else { return }
+        let before = m
+        try checkHistory(&m, epoch: page.epoch, revision: page.highWaterRevision)
         for c in page.changes {
             try SupportedSchema.check(c.schemaVersion)
             let key = RecordMapper.key(c.kind, c.recordId)
             if let have = m.mirror[key], have.version >= c.version { continue }       // our own write, or an older replay
             switch c.operation {
             case .upsert:
-                guard let rec = c.data, let bytes = try? RecordMapper.canonicalBytes(rec, includeAsOf: true), let h = SyncCapture.hash(rec) else { throw APIError.malformedResponse }
-                m.mirror[key] = .init(version: c.version, hash: h, json: bytes)
-                m.tombstones.removeAll { $0 == key }
+                if m.tombstones.contains(key) { continue }                            // deleted since; ids are never reused
+                guard let rec = c.data, let mirrored = Self.mirrored(rec, version: c.version) else { throw APIError.malformedResponse }
+                m.mirror[key] = mirrored
             case .delete:
-                m.mirror[key] = nil; m.remoteOnly[key] = nil
-                if !m.tombstones.contains(key) { m.tombstones.append(key) }
+                bury(key, &m)
+                gone(key, &m)
             }
         }
-        m.cursor = page.nextCursor; m.epoch = page.epoch
-        rebuildLocal(&m)
-        store.sync = m; store.save()
+        m.cursor = page.nextCursor
+        rebuildLocal(&m, before: before)
+        try commit(m)
     }
 
+    /// The server no longer has this record. A queued edit to it needs a decision; a queued deletion is simply done.
+    private func gone(_ key: String, _ m: inout SyncMetadata) {
+        for e in m.outbox where e.key == key {
+            if e.operation == .upsert {
+                addConflict(.init(id: e.id, key: key, code: "RECORD_DELETED", operation: .upsert, mine: e.payload, serverVersion: nil, server: nil, serverDeleted: true), &m)
+            }
+        }
+        m.outbox.removeAll { $0.key == key }
+    }
+
+    /// Reads the whole cloud copy and replaces the mirror with it, in one commit. Pulling then continues from its resume cursor, which
+    /// also delivers anything written while the pages were being read.
     private func snapshotResync(generation g: Int) async throws {
-        setPhase(.syncing("Refreshing from the cloud")); progress = "Refreshing from the cloud"
-        var records: [SnapshotRecordDTO] = [], cursor: String?, resume: String?, epoch = store.sync?.epoch
-        var pages = 0
-        repeat {
+        activity = .syncing("Refreshing from the cloud")
+        var mirror: [String: SyncMetadata.Mirrored] = [:], cursor: String?, last: SnapshotPageDTO?
+        for _ in 0..<500 {
             let p = try await client.send(Endpoints.snapshot(cursor: cursor))
             guard current(g) else { return }
-            records += p.records; cursor = p.nextCursor; resume = p.resumeCursor; epoch = p.epoch; pages += 1
-            if !p.hasMore { break }
-        } while pages < 200
+            if let l = last, l.epoch != p.epoch { throw HistoryLost(epoch: p.epoch) }
+            for r in p.records {
+                try SupportedSchema.check(r.schemaVersion)
+                guard let mirrored = Self.mirrored(r.data, version: r.version) else { throw APIError.malformedResponse }
+                mirror[RecordMapper.key(r.kind, r.recordId)] = mirrored
+            }
+            last = p
+            guard p.hasMore else { break }
+            guard let next = p.nextCursor, next != cursor else { throw APIError.malformedResponse }
+            cursor = next
+        }
+        // Only a complete snapshot carries a resume cursor. Anything less must not be mistaken for the whole picture.
+        guard let end = last, !end.hasMore, let resume = end.resumeCursor else { throw APIError.malformedResponse }
         guard var m = store.sync else { return }
-        var mirror: [String: SyncMetadata.Mirrored] = [:]
-        for r in records {
-            try SupportedSchema.check(r.schemaVersion)
-            guard let bytes = try? RecordMapper.canonicalBytes(r.data, includeAsOf: true), let h = SyncCapture.hash(r.data) else { throw APIError.malformedResponse }
-            mirror[RecordMapper.key(r.kind, r.recordId)] = .init(version: r.version, hash: h, json: bytes)
-        }
-        // A queued change for a record the server no longer has (deleted or wiped) must not silently recreate it: ask the user.
-        for e in m.outbox where e.rejectedCode == nil && e.baseVersion > 0 && mirror[e.key] == nil {
-            m.conflicts.append(.init(id: e.id, key: e.key, code: "RECORD_GONE", operation: e.operation, mine: e.payload, serverVersion: nil, server: nil, serverDeleted: true))
-        }
-        let goneIDs = Set(m.conflicts.map(\.id))
-        m.outbox.removeAll { goneIDs.contains($0.id) }
-        m.mirror = mirror; m.cursor = resume; m.epoch = epoch
-        m.tombstones = []
-        rebuildLocal(&m)
-        store.sync = m; store.save()
-        // Writes that raced the snapshot are delivered by pulling from `resumeCursor` (the caller's loop does this).
-        if resume != nil { try await pull(generation: g) }
+        let before = m
+        try checkHistory(&m, epoch: end.epoch, revision: end.snapshotRevision)
+        for key in before.mirror.keys.sorted() where mirror[key] == nil { bury(key, &m); gone(key, &m) }     // deleted elsewhere since the last sync
+        m.tombstones.removeAll { mirror[$0] != nil }
+        m.mirror = mirror; m.cursor = resume
+        rebuildLocal(&m, before: before)
+        try commit(m)
     }
 
-    /// Server mirror overlaid with local pending changes becomes the app's data. Keys with a queued or conflicted local change keep their local value.
-    private func rebuildLocal(_ m: inout SyncMetadata) {
-        var recs: [String: WireRecord] = [:]
-        m.remoteOnly = [:]
-        for (k, mirrored) in m.mirror {
-            guard let (kind, _) = RecordMapper.split(k), let r = try? WireRecord.decode(kind: kind, json: mirrored.json) else { continue }
-            recs[k] = r
+    /// Server mirror overlaid with local pending changes becomes the app's data. `before` is the state the current local data was built on;
+    /// `dropping` is a record the user agreed to remove here.
+    private func rebuildLocal(_ m: inout SyncMetadata, before: SyncMetadata, dropping: String? = nil) {
+        var recs = SyncCapture.priorRecords(m)
+        let local = RecordMapper.toWire(store.data, prior: SyncCapture.priorRecords(before), tombstones: Set(before.tombstones), now: now()).records
+        // Only on this device so far. That includes one entered again under an id the cloud has retired: it can't sync, but it isn't lost.
+        for (k, r) in local where recs[k] == nil && before.mirror[k] == nil && k != dropping { recs[k] = r }
+        if m.initialUploadApproved {
+            for e in m.outbox { recs[e.key] = e.operation == .delete ? nil : local[e.key] ?? recs[e.key] }
+        } else {
+            // Download only: this device's own edits aren't queued anywhere, so they must be kept here.
+            for (k, r) in local where recs[k] != nil {
+                if let old = before.mirror[k], old.hash == RecordMapper.hash(r) { continue }
+                recs[k] = r
+            }
+            for k in before.mirror.keys where local[k] == nil && before.remoteOnly[k] == nil { recs[k] = nil }
         }
-        let local = RecordMapper.toWire(store.data, prior: SyncCapture.priorRecords(m), now: now())
-        // Local-only records (not on the server yet, not deleted there) must survive: "download only" never discards local data.
-        let tomb = Set(m.tombstones)
-        for (k, r) in local.records where recs[k] == nil && m.mirror[k] == nil && !tomb.contains(k) { recs[k] = r }
-        for e in m.outbox where e.rejectedCode == nil { recs[e.key] = e.operation == .delete ? nil : local.records[e.key] ?? recs[e.key] }
-        for c in m.conflicts { if let r = local.records[c.key] { recs[c.key] = r } }
+        for c in m.conflicts { recs[c.key] = c.operation == .delete ? nil : local[c.key] ?? recs[c.key] }
         var data = store.data
         let remote = RecordMapper.apply(recs, to: &data)
-        for k in remote { if let r = recs[k], let b = try? RecordMapper.canonicalBytes(r, includeAsOf: true) { m.remoteOnly[k] = b } }
+        m.remoteOnly = [:]
+        for k in remote { if let b = m.mirror[k]?.json { m.remoteOnly[k] = b } }
         store.data = data
     }
 
@@ -301,52 +515,30 @@ final class SyncService {
 
     enum Resolution { case keepMine, keepServer }
 
-    /// User-directed resolution. "Keep mine" re-queues the local change on top of the server's current version with a NEW mutation id
-    /// (never for a deleted/wiped record: that needs a new record id). "Keep server" discards the local change.
+    /// User-directed resolution.
+    ///  - Keep mine: the server's current version becomes the base and the local value is queued on top of it as a new mutation. If the
+    ///    cloud copy was deleted, the local record gets a new id (everything that refers to it follows) and is created again.
+    ///  - Keep the cloud version: the local value is replaced, or removed if the cloud copy was deleted.
     func resolve(_ conflictID: String, _ choice: Resolution) {
         guard var m = store.sync, let i = m.conflicts.firstIndex(where: { $0.id == conflictID }) else { return }
-        let c = m.conflicts.remove(at: i)
-        switch choice {
-        case .keepMine:
-            if c.serverDeleted || c.serverVersion == nil {
-                // The record no longer exists in the cloud. Re-uploading means creating it again (baseVersion 0) under a new id; the user opted in.
-                m.mirror[c.key] = nil
-                if c.operation == .upsert, let bytes = c.mine, let (kind, id) = RecordMapper.split(c.key), let rec = try? WireRecord.decode(kind: kind, json: bytes) {
-                    let newID = id + "-r" + String(UUID().uuidString.prefix(6).lowercased())
-                    m.outbox.append(.init(id: UUID().uuidString.lowercased(), key: RecordMapper.key(kind, newID), operation: .upsert, baseVersion: 0, payload: bytes, hash: SyncCapture.hash(rec), createdAt: now()))
-                    m.lastError = "Re-created as a new record because the cloud copy was deleted."
-                }
-            } else if let v = c.serverVersion {
-                if c.operation == .delete { m.outbox.append(.init(id: UUID().uuidString.lowercased(), key: c.key, operation: .delete, baseVersion: v, payload: nil, hash: nil, createdAt: now())) }
-                else if let bytes = c.mine, let (kind, _) = RecordMapper.split(c.key), let rec = try? WireRecord.decode(kind: kind, json: bytes) {
-                    m.outbox.append(.init(id: UUID().uuidString.lowercased(), key: c.key, operation: .upsert, baseVersion: v, payload: bytes, hash: SyncCapture.hash(rec), createdAt: now()))
-                }
-                if let s = c.server, let (kind, _) = RecordMapper.split(c.key), let rec = try? WireRecord.decode(kind: kind, json: s), let h = SyncCapture.hash(rec) {
-                    m.mirror[c.key] = .init(version: v, hash: h, json: s)          // the server's current version is the new base
-                }
-            }
-        case .keepServer:
-            if let v = c.serverVersion, let s = c.server, let (kind, _) = RecordMapper.split(c.key), let rec = try? WireRecord.decode(kind: kind, json: s), let h = SyncCapture.hash(rec) {
-                m.mirror[c.key] = .init(version: v, hash: h, json: s)
-            } else { m.mirror[c.key] = nil }
+        let c = m.conflicts[i]
+        if choice == .keepMine, !c.canKeepMine { return }
+        m.conflicts.remove(at: i)
+        let before = m
+        if c.serverDeleted {
+            bury(c.key, &m)
+            if choice == .keepMine, c.operation == .upsert, let (kind, id) = RecordMapper.split(c.key) {
+                var data = store.data
+                let mint = { UUID().uuidString.lowercased() }
+                if data.renameRecord(kind, from: id, to: mint(), mint: mint) { store.data = data }
+            } else { rebuildLocal(&m, before: before, dropping: c.key) }
+        } else if let v = c.serverVersion, let json = c.server, let (kind, _) = RecordMapper.split(c.key),
+                  let rec = try? WireRecord.decode(kind: kind, json: json), let mirrored = Self.mirrored(rec, version: v) {
+            m.mirror[c.key] = mirrored
+            if choice == .keepServer { rebuildLocal(&m, before: before) }
         }
-        rebuildLocal(&m)
-        store.sync = m; store.save(); refreshPhase()
-    }
-
-    // MARK: State
-
-    private func handle(_ error: Error) {
-        guard let f = IntegrationFailure.from(error) else { refreshPhase(); return }
-        if var m = store.sync { m.lastError = f.message; store.sync = m }
-        setPhase(.failed(f))
-    }
-
-    private func setPhase(_ p: SyncPhase) { phase = p }
-
-    func refreshPhase() {
-        guard let m = store.sync, m.enabled else { phase = store.sync?.wipePending == true ? .blocked(.wipePending) : .off; return }
-        if !m.conflicts.isEmpty { phase = .blocked(.conflicts(m.conflicts.count)); return }
-        phase = m.initialChoiceMade ? .idle : .needsUploadDecision
+        activity = nil
+        store.sync = m
+        store.save()                         // capture queues whatever still differs from the server
     }
 }

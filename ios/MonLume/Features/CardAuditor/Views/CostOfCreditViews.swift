@@ -504,6 +504,7 @@ struct StatementsView: View {
                     .fpCard(padding: 4)
                 }
             }
+            CloudReconciliationSection(cardID: cardID)
         }
         .navigationTitle("Statements").navigationBarTitleDisplayMode(.inline)
     }

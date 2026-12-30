@@ -8,12 +8,16 @@ struct CloudSyncSection: View {
     @State private var acknowledged = false
     @State private var confirmWipe = false
     @State private var confirmDelete = false
+    @State private var confirmUnlink = false
+    @State private var working = false
+    @State private var exportURL: URL?
     @State private var errorText: String?
 
     var body: some View {
         if let sync {
             content(sync)
                 .sheet(isPresented: $showConsent) { Consent(sync: sync, acknowledged: $acknowledged) { showConsent = false } }
+                .onDisappear { discardExport() }
         } else {
             Text("Cloud sync isn't available in this build yet. Your data stays on this device.")
                 .font(.footnote).foregroundStyle(Theme.secondaryText)
@@ -28,11 +32,22 @@ struct CloudSyncSection: View {
             case .off:
                 Text("Sync is off. MonLume works fully offline. Turning sync on stores your records on MonLume's servers, where they are readable by the service (not end-to-end encrypted).")
                     .font(.footnote).foregroundStyle(Theme.secondaryText)
-                Button("Turn on cloud sync…") { acknowledged = false; showConsent = true }
+                if store.encryptsAtRest { Button("Turn on cloud sync…") { acknowledged = false; showConsent = true } }
+                else { Text("Set up the encrypted vault first. Cloud sync only runs on encrypted data.").font(.footnote).foregroundStyle(Theme.secondaryText) }
+                if sync.meta?.accountID != nil { unlinkButton(sync) }
             case .needsUploadDecision:
                 Text("Sync is on. Choose what to do with the data already on this device. Nothing is uploaded until you decide.").font(.footnote)
                 Button("Upload the data on this device") { sync.approveInitialUpload(true); sync.syncNow() }
                 Button("Download only, keep my local data private") { sync.approveInitialUpload(false); sync.syncNow() }
+                if let e = sync.meta?.lastError { Text(e).font(.footnote).foregroundStyle(Theme.warning) }
+                Button("Turn off cloud sync") { run { try await sync.withdrawConsent() } }
+            case .blocked(.wipePending), .blocked(.withdrawalPending):
+                LabeledContent("Status", value: label(sync.phase))
+                Button("Check again") { sync.syncNow() }.disabled(sync.isBusy)
+                unlinkButton(sync)
+            case .blocked(.accountMismatch):
+                Text("You're signed in to a different account than the one this device syncs with. Nothing was changed in either.").font(.footnote)
+                unlinkButton(sync)
             default:
                 status(sync)
             }
@@ -43,18 +58,26 @@ struct CloudSyncSection: View {
     @ViewBuilder private func status(_ sync: SyncService) -> some View {
         let m = sync.meta
         LabeledContent("Status", value: label(sync.phase))
-        if let p = sync.progress { Text(p).font(.footnote).foregroundStyle(Theme.secondaryText) }
         LabeledContent("Waiting to upload", value: "\(m?.pendingCount ?? 0)")
         if let last = m?.lastSyncAt { LabeledContent("Last synced", value: last.formatted(date: .abbreviated, time: .shortened)) }
         if let e = m?.lastError { Text(e).font(.footnote).foregroundStyle(Theme.negative) }
         if let rejected = m?.rejected, !rejected.isEmpty {
-            Text("\(rejected.count) change(s) were rejected by the server and won't be retried: \(Set(rejected.compactMap(\.rejectedCode)).sorted().joined(separator: ", ")).")
+            Text("\(rejected.count) change(s) were rejected by the server and won't be retried until you edit them: \(Set(rejected.compactMap(\.rejectedCode)).sorted().joined(separator: ", ")).")
                 .font(.footnote).foregroundStyle(Theme.warning)
         }
+        if let n = m?.unsyncable.count, n > 0 { Text("\(n) record(s) can't be stored in the cloud and stay only on this device.").font(.footnote).foregroundStyle(Theme.warning) }
+        if sync.canSignIn, [SyncPhase.failed(.notSignedIn), .failed(.signInAgain)].contains(sync.phase) { Button("Sign in") { run { try await sync.signIn(); sync.syncNow() } } }
         Button(sync.isBusy ? "Syncing…" : "Sync now") { sync.syncNow() }.disabled(sync.isBusy)
         if sync.isBusy { Button("Cancel", role: .destructive) { sync.cancel() } }
         ForEach(m?.conflicts ?? []) { c in conflictRow(sync, c) }
+        if let url = exportURL {
+            ShareLink("Share cloud export", item: url)
+            Button("Discard cloud export", role: .destructive) { discardExport() }
+        } else {
+            Button(working ? "Working…" : "Export my cloud data") { run { exportURL = try ExportFile.write(try await sync.exportCloudData().json(), prefix: "monlume-cloud-export") } }.disabled(working)
+        }
         Button("Turn off cloud sync") { run { try await sync.withdrawConsent() } }
+        unlinkButton(sync)
         Button("Delete my cloud copy…", role: .destructive) { confirmWipe = true }
         Button("Delete my account…", role: .destructive) { confirmDelete = true }
             .confirmationDialog("Delete the copy of your data stored in the cloud?", isPresented: $confirmWipe, titleVisibility: .visible) {
@@ -67,11 +90,11 @@ struct CloudSyncSection: View {
 
     private func conflictRow(_ sync: SyncService, _ c: SyncMetadata.Conflict) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label("Conflict: \(c.key)", systemImage: "exclamationmark.triangle").font(.footnote.weight(.semibold)).foregroundStyle(Theme.warning)
+            Label("Conflict: \(title(c))", systemImage: "exclamationmark.triangle").font(.footnote.weight(.semibold)).foregroundStyle(Theme.warning)
             Text(c.serverDeleted ? "This record was deleted or reset in the cloud." : "This record changed on another device.").font(.footnote)
             HStack {
-                Button("Keep mine") { sync.resolve(c.id, .keepMine); sync.syncNow() }
-                Button("Keep cloud version") { sync.resolve(c.id, .keepServer) }
+                if c.canKeepMine { Button("Keep mine") { sync.resolve(c.id, .keepMine); sync.syncNow() } }
+                Button(c.serverDeleted ? "Delete here too" : "Keep cloud version") { sync.resolve(c.id, .keepServer); sync.syncNow() }
             }.buttonStyle(.bordered)
         }
     }
@@ -85,6 +108,7 @@ struct CloudSyncSection: View {
         case .failed(let f): return f.message
         case .blocked(.conflicts(let n)): return "\(n) conflict(s) to resolve"
         case .blocked(.accountMismatch): return "Signed in to a different account"
+        case .blocked(.withdrawalPending): return "Off here. The server hasn't been told yet"
         case .blocked(.wipePending): return "Cloud copy is being deleted"
         case .blocked(.demoData): return "Demo data isn't uploaded"
         case .blocked(.locked): return "Unlock MonLume to sync"
@@ -92,8 +116,45 @@ struct CloudSyncSection: View {
     }
 
     private func run(_ work: @escaping () async throws -> Void) {
-        errorText = nil
-        Task { do { try await work() } catch { errorText = (error as? APIError)?.userMessage ?? "That didn't work. Try again." } }
+        errorText = nil; working = true
+        Task { do { try await work() } catch { errorText = Self.message(for: error) }; working = false }
+    }
+
+    private func discardExport() { ExportFile.discard(exportURL); exportURL = nil }
+
+    private func unlinkButton(_ sync: SyncService) -> some View {
+        Button("Use a different account…") { confirmUnlink = true }
+            .confirmationDialog("Stop using this account on this device?", isPresented: $confirmUnlink, titleVisibility: .visible) {
+                Button("Unlink account") { run { try await sync.unlinkAccount() } }
+            } message: { Text("Changes not uploaded yet won't reach the cloud. The records on this device stay here, and the cloud copy stays in the old account. If you turn sync on with another account, you choose whether to upload them there.") }
+    }
+
+    /// The record's own name when the conflicting content has one, never a raw id.
+    private func title(_ c: SyncMetadata.Conflict) -> String {
+        guard let (kind, _) = RecordMapper.split(c.key) else { return "record" }
+        switch (c.mine ?? c.server).flatMap({ try? WireRecord.decode(kind: kind, json: $0) }) {
+        case .creditCard(let x)?: return x.name
+        case .cardSnapshot(let x)?: return "\(store.data.cards.first { $0.id == x.cardId }?.name ?? "Card") balances"
+        case .cardTransaction(let x)?: return x.title
+        case .sourceDocument(let x)?: return x.title
+        case .statement(let x)?: return "Statement ending \(x.periodEnd.string)"
+        case .loan(let x)?: return x.name
+        case .investmentHolding(let x)?: return x.name
+        case .valuationSnapshot(let x)?: return "\(store.data.holdings.first { $0.id == x.holdingId }?.name ?? "Holding") value"
+        case .goal(let x)?: return x.title
+        case .netWorthSnapshot(let x)?: return "Net worth on \(x.date.string)"
+        case .planAssumptions?: return "Plan"
+        case .bankAccount?, .balanceSnapshot?: return "Cash balance"
+        case .correction?: return "Correction"
+        case nil: return "Deleted record"
+        }
+    }
+
+    static func message(for error: Error) -> String {
+        if let e = error as? APIError { return e.userMessage }
+        if let e = error as? SyncServiceError { return e.userMessage }
+        if let e = error as? OAuthError { return e == .cancelled ? "Sign-in was cancelled." : "Sign-in didn't work. Try again." }
+        return "That didn't work. Try again."
     }
 }
 
@@ -103,6 +164,8 @@ extension CloudSyncSection {
         let sync: SyncService
         @Binding var acknowledged: Bool
         var onDone: () -> Void
+        @State private var working = false
+        @State private var errorText: String?
         var body: some View {
             NavigationStack {
                 Form {
@@ -111,7 +174,16 @@ extension CloudSyncSection {
                         Text("Demo data is never uploaded. You choose next whether to upload the data already on this device. You can turn sync off, and delete your cloud copy, at any time.").font(.footnote)
                         Toggle("I understand and agree", isOn: $acknowledged)
                     }
-                    Section { Button("Turn on cloud sync") { Task { try? await sync.enableSync(acknowledgingServerReadable: acknowledged); onDone() } }.disabled(!acknowledged) }
+                    Section {
+                        Button(working ? "Turning on…" : "Turn on cloud sync") {
+                            working = true; errorText = nil
+                            Task {
+                                do { try await sync.enableSync(acknowledgingServerReadable: acknowledged); onDone() } catch { errorText = CloudSyncSection.message(for: error) }
+                                working = false
+                            }
+                        }.disabled(!acknowledged || working)
+                        if let errorText { Text(errorText).font(.footnote).foregroundStyle(Theme.negative) }
+                    }
                 }
                 .navigationTitle("Cloud sync").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { onDone() } } }

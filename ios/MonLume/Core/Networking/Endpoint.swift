@@ -18,6 +18,8 @@ struct Endpoint<Response: Decodable> {
     var body: Data?
     /// Safe to repeat after a transient failure. GET always is; a push is too, because every mutation carries a durable id.
     var isIdempotent: Bool? = nil
+    /// Success statuses the contract documents for this route. Any other 2xx is treated as a malformed answer.
+    var successStatuses: Set<Int> = [200]
     /// Overrides the configuration's timeout for this call.
     var timeout: TimeInterval?
     /// Checked after decoding, for example the schema version. Throw an `APIError` to reject the response.

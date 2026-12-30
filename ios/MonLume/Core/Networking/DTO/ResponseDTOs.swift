@@ -222,3 +222,37 @@ struct CostOfCreditDTO: Codable, Equatable, SchemaVersioned {
     var missingStatementCount: Int
     var estimatedLineCount: Int
 }
+
+// MARK: /v1/reconciliation
+
+struct ReconciliationDTO: Codable, Equatable, SchemaVersioned {
+    struct Totals: Codable, Equatable {
+        var purchasesMinor: MinorString
+        var paymentsMinor: MinorString
+        var refundsMinor: MinorString
+        var interestMinor: MinorString
+        var feesMinor: MinorString
+        var taxesMinor: MinorString
+        var reversalsMinor: MinorString
+        var emiConversionsMinor: MinorString
+        var emiInstalmentsMinor: MinorString
+        var adjustmentsDebitMinor: MinorString
+        var adjustmentsCreditMinor: MinorString
+    }
+    struct Result: Codable, Equatable {
+        var statementId: String
+        var cardId: String
+        var status: String                      // reconciled | mismatch | missingStatement | continuityBreak | estimated
+        var computedClosingMinor: MinorString
+        var printedClosingMinor: MinorString
+        var differenceMinor: MinorString
+        var openingDifferenceMinor: MinorString?
+        var missingMonthsBefore: Int
+        var gapDifferenceMinor: MinorString?
+        var estimatedLineCount: Int
+        var issues: [String]                    // never shown to people; the app words its own
+        var totals: Totals
+    }
+    var schemaVersion: Int
+    var results: [Result]
+}
