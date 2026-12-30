@@ -1,32 +1,52 @@
 # D2: iOS sync integration report
 
-Status: code written on `feature/d2-sync-integration`. **No Swift code (D1 or D2) has been compiled or run**; the sandbox has no Xcode. Backend and protocol behavior was verified with real runs (see Evidence).
+Status: compiled with Xcode 26, tested in the simulator and exercised end to end against the local backend with fictional data. Not tested against AWS or Cognito, or on a physical device.
 
-## Feature-to-endpoint matrix
+## Endpoint coverage
 
-| Feature | Endpoint | Status |
-|---|---|---|
-| Health | GET /health | Fully integrated (Debug view) |
-| Identity | GET /v1/me | Fully integrated (sync consent check, account binding) |
-| Consent | PUT /v1/sync/consent | Fully integrated (versioned, Settings) |
-| Push | POST /v1/sync/push | Fully integrated (tiered batches ≤25 / 128 KiB, idempotent) |
-| Pull | GET /v1/sync/pull | Fully integrated (paged, cursor persisted) |
-| Snapshot resync | GET /v1/sync/snapshot | Fully integrated (after 410) |
-| Cloud wipe | DELETE /v1/sync/data | Integrated (202 queued; completion depends on purge worker) |
-| Account deletion | DELETE /v1/account | Integrated (confirmation UI; step-up via OAuth `prompt=login`) |
-| Overview | GET /v1/overview | Partial (shown as server summary, never mixed with local totals) |
-| Charge audit / Cost of credit | GET /v1/audit/charges, /v1/cost-of-credit | Partial (read-only comparison) |
-| Reconciliation | GET /v1/reconciliation | Not integrated in iOS (DTOs/repository pending); checked in Node E2E |
-| Plan preview | POST /v1/plan/preview | Backend-not-implemented (501); plan stays local |
-| Export | POST /v1/account/export, GET …/{id} | Not integrated in iOS (pending); contract verified only by docs |
+"Live" means exercised by the iOS code against the running local backend; "adapter" means tested with a mock transport only.
+
+| Feature | Endpoint | iOS status | Tested |
+|---|---|---|---|
+| Health | GET /health | Integrated (Debug view) | Live |
+| Identity | GET /v1/me | Integrated (account binding, sync state) | Live |
+| Consent and withdrawal | PUT /v1/sync/consent | Integrated | Live |
+| Push | POST /v1/sync/push | Integrated (batches of at most 25, durable mutation IDs) | Live |
+| Pull | GET /v1/sync/pull | Integrated (cursor saved with the data) | Live |
+| Snapshot resync | GET /v1/sync/snapshot | Integrated | Live |
+| Cloud wipe | DELETE /v1/sync/data | Integrated | Live, purge triggered by the local test control |
+| Account deletion | DELETE /v1/account | Integrated | Live; step-up sign-in by adapter only |
+| Export | POST /v1/account/export, GET /v1/account/export/{id} | Integrated (complete or discarded; 3 a day) | Live |
+| Reconciliation | GET /v1/reconciliation | Integrated (read-only) | Live |
+| Overview | GET /v1/overview | Shown as a server summary, separate from local totals | Live |
+| Charge audit, cost of credit | GET /v1/audit/charges, GET /v1/cost-of-credit | Read-only comparison | Live |
+| Plan preview | POST /v1/plan/preview | **Unsupported**: the backend returns 501; the plan is computed on the device | - |
+
+## Unsupported or limited
+
+- Records iOS has no model for (extra bank accounts, balance history, loans not linked to a card, corrections, source documents) are kept unchanged but can't be edited.
+- Amounts above 10^14 minor units aren't synced; they are listed as unsyncable.
+- Cash and plan are single records. If deleted in the cloud they can't be recreated there and stay unsyncable.
+- List order isn't synced. Conflicts are resolved by choosing a side; there is no field-level merge.
+- Switching from download-only to upload can overwrite newer cloud edits with this device's values.
+
+## Security limitations
+
+- Synced data is readable by the server. It isn't end-to-end encrypted.
+- Vault file headers expose each record's kind and ID (authenticated, not encrypted). Amounts and names are encrypted.
+- The plaintext `monlume-state.json` from before the vault was set up is kept after migration.
+- Export files are plaintext in the temporary directory until discarded or Settings closes.
+- OAuth (PKCE, refresh, step-up) has only been tested with adapters, never against Cognito.
+- Keychain and biometrics were exercised in the simulator only.
+- Keychain keys survive deleting the app. Setting up again after a reinstall reuses the old key.
 
 ## Schema compatibility (summary)
 
 All 14 backend kinds round-trip in the shared fixture `contracts/records/records.v1.json` (19 records; every record passes the backend zod schemas and is canonical). iOS models: bankAccount (cash only), balanceSnapshot, creditCard, cardSnapshot, loan (card-linked), investmentHolding, valuationSnapshot, planAssumptions. Records iOS cannot model (extra bank accounts, balance history, non-card loans, corrections, statements, sourceDocuments, goals/netWorth as applicable) are preserved verbatim in `remoteOnly` and never modified. Known lossy points: wire dates are IST calendar dates (time of day lost); iOS rate % vs wire bps conversion; foreign wire fields carried from the last server copy.
 
-## Backend blockers and findings (no backend changes made)
+## Backend findings (only the local mock server was changed)
 
-1. Local mock never runs the purge worker: wipe completion and epoch change cannot be exercised over HTTP locally (covered in-process instead).
+1. The local mock runs the purge worker only through `POST /__local/purge`, which exists only with `MONLUME_LOCAL_TEST_CONTROLS=1`.
 2. 410 RESYNC_REQUIRED body for a wipe lacks `snapshotPath` (docs say it has it); the client hardcodes `/v1/sync/snapshot`.
 3. Statement uniqueness check is read-then-write (not transactional).
 4. Snapshot and export are paged live reads, not point-in-time consistent.
@@ -38,23 +58,18 @@ All 14 backend kinds round-trip in the shared fixture `contracts/records/records
 
 ## Evidence (actually run)
 
-- `scripts/verify-record-fixtures.ts`: 19 records, 14/14 kinds, 0 problems.
-- `scripts/e2e-local-sync.mjs` against the local backend: 47/47 checks.
-- `scripts/e2e-wipe-inprocess.mts`: wipe, epoch, 410, empty snapshot, stale conflict, re-upload: all pass.
-- `ios/tools/check_boundaries.sh`: OK. `scripts/check-wire-contract.py`: 0 problems.
+- iOS suite: 277 run, 277 passed, 0 failed, 0 skipped, with both local backends running. Live tests skip when their backend isn't running.
+- Release build succeeds, has no ATS exception, and contains none of the local-identity or launch-argument strings.
+- Backend (clean `npm ci` of this branch after merging main): type check clean; 354 tests passed, 20 skipped (2 files).
+- UI journey on two simulators sharing one synthetic account: vault setup, add card, consent, upload, export, relaunch and unlock on the first; download on the second. The first was run with a clean Keychain and with a key left by an earlier install.
+- The UI journey script isn't part of the repository; the two-device sync itself is covered by `LiveSyncTests`.
 
-## Not run
+To repeat the suite:
 
-- Xcode build and all Swift tests (D1 and D2). Swift tests for the sync engine, capture, mapper round-trip and OAuth state/refresh are **not yet written**; only `PKCETests` exists.
-- Account export client, reconciliation client, Home/Cards/Wealth/Plan status banners.
-- Device-only: Keychain, biometrics, Data Protection, ASWebAuthenticationSession.
-- Cognito: not configured; no live authentication has been verified.
-
-Commands for you:
-
-    cd backend && npm run local        # terminal 1
+    cd backend && npm run local        # terminal 1, port 8787
+    scripts/ios-e2e.sh                 # terminal 2, port 8788
     cd ios && xcodegen generate
-    xcodebuild test -scheme MonLume -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
+    xcodebuild test -scheme MonLume -destination 'platform=iOS Simulator,name=iPhone 17'
 
 ## AWS dev switch checklist
 
