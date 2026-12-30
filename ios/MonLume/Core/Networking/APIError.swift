@@ -19,6 +19,7 @@ enum APIError: Error, Equatable {
     case validation([Issue])
     case notFound
     case notImplemented
+    case resyncRequired                     // 410: the cursor is no longer valid; fetch a snapshot
     case rateLimited(retryAfter: TimeInterval?)
     case server(status: Int, code: String?, requestID: String?)
     case unexpectedStatus(Int)
@@ -50,6 +51,7 @@ enum APIError: Error, Equatable {
         case .validation: return "The request wasn't valid."
         case .notFound: return "That wasn't found."
         case .notImplemented: return "This feature isn't available yet."
+        case .resyncRequired: return "Your cloud copy was reset. MonLume will refresh it."
         case .rateLimited: return "Too many requests. Wait a moment and try again."
         case .server, .unexpectedStatus, .transport: return "The server had a problem. Try again later."
         case .malformedResponse, .responseTooLarge: return "The server's answer couldn't be read."

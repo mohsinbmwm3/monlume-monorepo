@@ -55,6 +55,7 @@ enum IntegrationFailure: Equatable {
         case .forbidden(.syncNotEnabled): return .syncNotEnabled
         case .validation, .invalidRequest: return .invalidRequest
         case .notImplemented: return .unsupported("This feature")
+        case .resyncRequired: return .serverProblem
         case .malformedResponse, .responseTooLarge, .unsupportedSchema: return .unreadableResponse
         default: return .serverProblem
         }

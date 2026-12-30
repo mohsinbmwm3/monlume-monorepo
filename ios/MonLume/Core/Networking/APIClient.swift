@@ -68,7 +68,7 @@ final class DefaultAPIClient: APIClient {
                     if await authentication.refreshAfterUnauthorized() { continue }
                 }
 
-                guard attempt < retry.maxRetries, let wait = retryDelay(for: failure, attempt: attempt) else { throw failure }
+                guard endpoint.canRetry, attempt < retry.maxRetries, let wait = retryDelay(for: failure, attempt: attempt) else { throw failure }
                 attempt += 1
                 log.debug("retrying \(endpoint.path, privacy: .public) after transient failure (attempt \(attempt))")
                 do { try await sleep(wait) } catch { throw APIError.cancelled }
@@ -86,6 +86,10 @@ final class DefaultAPIClient: APIClient {
                                  timeoutInterval: endpoint.timeout ?? configuration.requestTimeout)
         request.httpMethod = endpoint.method.rawValue
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let body = endpoint.body {
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
         request.httpShouldHandleCookies = false
         return request
     }
@@ -146,6 +150,7 @@ final class DefaultAPIClient: APIClient {
             default: return .forbidden(.other)
             }
         case 404: return .notFound
+        case 410: return .resyncRequired
         case 429: return .rateLimited(retryAfter: retryAfter.flatMap { Double($0.trimmingCharacters(in: .whitespaces)) })
         case 501: return .notImplemented
         case 500...599: return .server(status: status, code: code, requestID: envelope?.requestId)

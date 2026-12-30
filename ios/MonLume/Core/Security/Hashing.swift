@@ -6,5 +6,7 @@ enum Hashing {
     static func sha256Hex(_ data: Data) -> String {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
+    /// Raw SHA-256 digest (for PKCE code challenges).
+    static func sha256(_ data: Data) -> Data { Data(SHA256.hash(data: data)) }
     static func sha256Hex(_ string: String) -> String { sha256Hex(Data(string.utf8)) }
 }
