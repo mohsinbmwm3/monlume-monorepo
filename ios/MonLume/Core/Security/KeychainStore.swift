@@ -30,6 +30,8 @@ enum KeychainProtection: Equatable {
     /// Same accessibility plus SecAccessControl `.userPresence`: biometrics or the device passcode is required on
     /// every read. Does not depend on the current biometric set, so re-enrolling Face ID doesn't invalidate the item.
     case userPresence
+    /// kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly. For the OAuth refresh token, which a background refresh may need.
+    case afterFirstUnlockDeviceOnly
 }
 
 protocol KeychainStoring {
@@ -62,6 +64,8 @@ struct SystemKeychainStore: KeychainStoring {
         switch protection {
         case .deviceOnly:
             q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        case .afterFirstUnlockDeviceOnly:
+            q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         case .userPresence:
             var error: Unmanaged<CFError>?
             guard let ac = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, .userPresence, &error) else {
