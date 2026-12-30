@@ -28,8 +28,11 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
       configs:
         Debug:
-          # Debug only: plain HTTP to loopback for the local mock backend. Release has no such file and no ATS exceptions.
-          INFOPLIST_FILE: Config/Debug-ATS.plist
+          # Debug only: plain HTTP to loopback for the local mock backend, plus the AWS dev environment keys.
+          # Release has no such file: no ATS exceptions and no development backend.
+          INFOPLIST_FILE: Config/Debug-Info.plist
+    configFiles:
+      Debug: Config/Dev.xcconfig
   MonLumeTests:
     type: bundle.unit-test
     platform: iOS

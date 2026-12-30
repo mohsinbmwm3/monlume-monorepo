@@ -26,7 +26,7 @@ The local store, vault and `AppStore` are not referenced anywhere above `Data/Re
 | development | not configured | https only; `notConfigured` until a stack is approved |
 | production | not configured | https only; `notConfigured` until a stack is approved |
 
-ATS stays enabled with no exceptions in Release. Debug alone gets `NSAllowsLocalNetworking` from `Config/Debug-ATS.plist` (set per configuration in `project.yml`). No pinning, no custom trust handling, no `NSAllowsArbitraryLoads` (`tools/check_boundaries.sh` fails on it).
+ATS stays enabled with no exceptions in Release. Debug alone gets `NSAllowsLocalNetworking` from `Config/Debug-Info.plist` (set per configuration in `project.yml`). No pinning, no custom trust handling, no `NSAllowsArbitraryLoads` (`tools/check_boundaries.sh` fails on it).
 
 ## Authentication
 `AuthenticationProvider` supplies credentials. Implemented: `NoAuthentication`; `BearerTokenAuthentication` (access token in the `Authorization` header only, header-injection-safe); `KeychainRefreshTokenStore` (this device only, after first unlock, nothing calls it yet); and the Debug-only `LocalIdentityAuthentication` (`x-local-identity: alice|bob`). That file is wrapped in `#if DEBUG`, and the boundary script fails if the header name appears anywhere else. The Cognito PKCE flow, token refresh with rotation and step-up sign-in are the next milestone's work and live behind the `TokenSource` protocol.

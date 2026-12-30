@@ -19,7 +19,8 @@ struct OAuthConfiguration: Equatable {
     /// Rejects anything that isn't an https endpoint on one host, or a redirect that isn't a custom-scheme or https URL without query.
     func validate() throws {
         for u in [issuer, authorizationEndpoint, tokenEndpoint, revocationEndpoint] where u.scheme?.lowercased() != "https" { throw Invalid.notHTTPS }
-        guard authorizationEndpoint.host == tokenEndpoint.host, tokenEndpoint.host == revocationEndpoint.host else { throw Invalid.hostMismatch }
+        guard let host = authorizationEndpoint.host, !host.isEmpty, host == tokenEndpoint.host, host == revocationEndpoint.host,
+              issuer.host?.isEmpty == false, issuer.pathComponents.count > 1 else { throw Invalid.hostMismatch }
         guard !clientID.isEmpty else { throw Invalid.emptyClient }
         guard let s = redirectURI.scheme, !s.isEmpty, redirectURI.query == nil, redirectURI.fragment == nil else { throw Invalid.badRedirect }
     }
