@@ -15,7 +15,7 @@ Requires Xcode 15+ (iOS 17 deployment target) and [XcodeGen](https://github.com/
 
 Set your team under Signing, pick an iPhone or iPad simulator, Run. Tests:
 
-    xcodebuild test -scheme MonLume -destination 'platform=iOS Simulator,name=iPhone 16'
+    xcodebuild test -scheme MonLume -destination "platform=iOS Simulator,name=iPhone 17 Pro"
 
 (Adjust the simulator name to one you have installed.)
 

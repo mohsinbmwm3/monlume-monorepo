@@ -1,0 +1,14 @@
+# System architecture
+
+```
+ iOS app (SwiftUI)  ──┐                      ┌── DynamoDB (data, ops tables)
+ Android (future)   ──┼─ HTTPS + OAuth ─ API Gateway ─ Lambda (TypeScript) ── SSM (cursor key)
+                      │   (Cognito, PKCE)    └── purge worker
+ contracts/ ──────────┘ shared rules and golden fixtures
+```
+
+- **Local first.** iOS works fully offline against an encrypted on-device store. Cloud sync is opt-in and not implemented in the client yet.
+- **Same numbers everywhere.** The reconciliation and cost-of-credit rules are specified once in `contracts/API_CONTRACT.md`; the Swift engine, the TypeScript engine and the Python reference all reproduce `contracts/fixtures/golden-expected.json`.
+- **Money** is integer minor units; JSON carries it as a string.
+- **Security docs:** `ios/docs/SECURITY.md` (vault, release gates) and `backend/docs/` (authentication, authorization matrix, threat model, privacy). Release gates in the iOS doc still block real data.
+- **Not built:** frontend-backend integration, Android, AWS deployment.

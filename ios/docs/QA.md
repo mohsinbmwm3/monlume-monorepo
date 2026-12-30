@@ -2,10 +2,11 @@
 
 ## Commands
 ```
+# from the ios/ directory of the monorepo
 xcodegen generate
-tools/check_boundaries.sh
-xcodebuild test -scheme MonLume -destination 'platform=iOS Simulator,name=iPhone 16'
-python3 tools/gen_demo_statements.py   # regenerates demo seed and golden fixtures
+bash tools/check_boundaries.sh
+xcodebuild test -scheme MonLume -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
+python3 tools/gen_demo_statements.py   # regenerates demo seed and contracts/fixtures (then run scripts/sync-contracts.sh)
 ```
 
 ## Results to date

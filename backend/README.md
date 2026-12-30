@@ -29,3 +29,5 @@ Local server: send `x-local-identity: alice` (seeded with fictional data) or `bo
 ## Node version
 
 Lambda runtime target is `nodejs24.x`. `npm run check`, `npm run build` and `sam build` were run on Node 24.24.0 in the authoring sandbox. Re-run on your machine before deployment.
+
+> This directory is part of the MonLume monorepo (see ../docs/MONOREPO.md). It still installs, builds and tests on its own: `npm ci && npm run check && npm run build`.
