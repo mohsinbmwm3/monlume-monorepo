@@ -1,0 +1,57 @@
+{
+  "manifest": {
+    "exportId": "exp-0001",
+    "createdAt": "2026-12-30T12:00:00.000Z",
+    "expiresAt": "2026-12-31T12:00:00.000Z",
+    "schemaVersion": 1,
+    "revisionAtCreation": 18,
+    "recordCount": 18,
+    "currentRevision": 18,
+    "consistency": "live",
+    "account": {
+      "userId": "test-alice-0001",
+      "createdAt": "2026-12-30T12:00:00.000Z",
+      "status": "active"
+    },
+    "sync": {
+      "state": "enabled",
+      "consentVersion": 1,
+      "consentUpdatedAt": "2026-12-30T12:00:00.000Z"
+    }
+  },
+  "records": [
+    {
+      "kind": "balanceSnapshot",
+      "recordId": "bal-everyday-20261230",
+      "version": 1,
+      "schemaVersion": 1,
+      "data": {
+        "accountId": "acct-everyday",
+        "balanceMinor": "28500000",
+        "currency": "INR",
+        "balanceType": "ledger",
+        "asOf": "2026-12-30T12:00:00Z",
+        "provenance": "manual"
+      },
+      "createdAt": "2026-12-30T12:00:00.000Z",
+      "updatedAt": "2026-12-30T12:00:00.000Z"
+    },
+    {
+      "kind": "bankAccount",
+      "recordId": "acct-everyday",
+      "version": 1,
+      "schemaVersion": 1,
+      "data": {
+        "institutionName": "Demo Bank",
+        "displayName": "Everyday account",
+        "lastFour": "0000",
+        "currency": "INR",
+        "accountType": "savings"
+      },
+      "createdAt": "2026-12-30T12:00:00.000Z",
+      "updatedAt": "2026-12-30T12:00:00.000Z"
+    }
+  ],
+  "nextCursor": "eyJwIjoiYmFua0FjY291bnQjYWNjdC1ldmVyeWRheSJ9._2f_f9TL8Fg-GpUMTLCvDNFXeefRxfn_11UgLUitnIU",
+  "hasMore": true
+}

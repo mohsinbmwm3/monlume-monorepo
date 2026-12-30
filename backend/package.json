@@ -1,0 +1,50 @@
+{
+  "name": "monlume-backend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MonLume secure serverless backend foundation (local-first; not deployed)",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc --noEmit -p tsconfig.json && node scripts/bundle.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "coverage": "vitest run --coverage",
+    "local": "tsx src/local/server.ts",
+    "smoke": "tsx scripts/smoke.ts",
+    "audit": "npm audit --omit=dev",
+    "gen:openapi": "tsx scripts/gen-openapi.ts",
+    "gen:examples": "tsx scripts/gen-examples.ts",
+    "gen:authz": "tsx scripts/gen-authz.ts",
+    "test:ddb": "bash scripts/ddb-test.sh",
+    "secrets:scan": "node scripts/scan-secrets.mjs",
+    "check": "npm run typecheck && npm run lint && npm test && npm run secrets:scan"
+  },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "3.1199.0",
+    "@aws-sdk/client-ssm": "3.1199.0",
+    "@aws-sdk/lib-dynamodb": "3.1199.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@apidevtools/swagger-parser": "13.1.1",
+    "@eslint/js": "10.0.1",
+    "@types/aws-lambda": "8.10.166",
+    "@types/node": "24.19.5",
+    "@vitest/coverage-v8": "5.1.2",
+    "ajv": "8.21.0",
+    "ajv-formats": "3.0.1",
+    "aws-sdk-client-mock": "4.1.0",
+    "esbuild": "0.28.2",
+    "eslint": "10.17.0",
+    "tsx": "4.23.18",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.79.0",
+    "vitest": "5.1.2",
+    "yaml": "2.9.1"
+  }
+}

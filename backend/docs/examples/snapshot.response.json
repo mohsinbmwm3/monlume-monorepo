@@ -1,0 +1,58 @@
+{
+  "epoch": 1,
+  "snapshotRevision": 18,
+  "records": [
+    {
+      "kind": "balanceSnapshot",
+      "recordId": "bal-everyday-20261230",
+      "version": 1,
+      "schemaVersion": 1,
+      "data": {
+        "accountId": "acct-everyday",
+        "balanceMinor": "28500000",
+        "currency": "INR",
+        "balanceType": "ledger",
+        "asOf": "2026-12-30T12:00:00Z",
+        "provenance": "manual"
+      },
+      "updatedAt": "2026-12-30T12:00:00.000Z"
+    },
+    {
+      "kind": "bankAccount",
+      "recordId": "acct-everyday",
+      "version": 1,
+      "schemaVersion": 1,
+      "data": {
+        "institutionName": "Demo Bank",
+        "displayName": "Everyday account",
+        "lastFour": "0000",
+        "currency": "INR",
+        "accountType": "savings"
+      },
+      "updatedAt": "2026-12-30T12:00:00.000Z"
+    },
+    {
+      "kind": "cardSnapshot",
+      "recordId": "snap-aurora-20261230",
+      "version": 1,
+      "schemaVersion": 1,
+      "data": {
+        "cardId": "card-aurora",
+        "currency": "INR",
+        "creditLimitMinor": "30000000",
+        "remainingBilledMinor": "4250000",
+        "postedUnbilledMinor": "1200000",
+        "futureEmiPrincipalMinor": "6000000",
+        "pendingMinor": "150000",
+        "statementDate": "2026-12-15",
+        "dueDate": "2027-01-04",
+        "asOf": "2026-12-30T08:00:00Z",
+        "provenance": "manual"
+      },
+      "updatedAt": "2026-12-30T12:00:00.000Z"
+    }
+  ],
+  "nextCursor": "eyJwIjoie1wiYVwiOlwiY2FyZFNuYXBzaG90I3NuYXAtYXVyb3JhLTIwMjYxMjMwXCIsXCJyXCI6MTgsXCJlXCI6MX0ifQ.xHoxgpwSRQVvdqxAoeQtQnKEIEV-JAOkvrjO_-ylxDc",
+  "hasMore": true,
+  "resumeCursor": null
+}

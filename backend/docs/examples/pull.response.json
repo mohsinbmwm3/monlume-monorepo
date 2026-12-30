@@ -1,0 +1,57 @@
+{
+  "changes": [
+    {
+      "revision": 1,
+      "kind": "bankAccount",
+      "recordId": "acct-everyday",
+      "version": 1,
+      "schemaVersion": 1,
+      "operation": "upsert",
+      "data": {
+        "institutionName": "Demo Bank",
+        "displayName": "Everyday account",
+        "lastFour": "0000",
+        "currency": "INR",
+        "accountType": "savings"
+      },
+      "updatedAt": "2026-12-30T12:00:00.000Z"
+    },
+    {
+      "revision": 2,
+      "kind": "balanceSnapshot",
+      "recordId": "bal-everyday-20261230",
+      "version": 1,
+      "schemaVersion": 1,
+      "operation": "upsert",
+      "data": {
+        "accountId": "acct-everyday",
+        "balanceMinor": "28500000",
+        "currency": "INR",
+        "balanceType": "ledger",
+        "asOf": "2026-12-30T12:00:00Z",
+        "provenance": "manual"
+      },
+      "updatedAt": "2026-12-30T12:00:00.000Z"
+    },
+    {
+      "revision": 3,
+      "kind": "creditCard",
+      "recordId": "card-aurora",
+      "version": 1,
+      "schemaVersion": 1,
+      "operation": "upsert",
+      "data": {
+        "name": "Aurora Travel Card",
+        "issuer": "Demo Bank",
+        "maskedSuffix": "1111",
+        "currency": "INR",
+        "limitGroupId": "limit-aurora"
+      },
+      "updatedAt": "2026-12-30T12:00:00.000Z"
+    }
+  ],
+  "nextCursor": "eyJ2IjoxLCJlIjoxLCJyIjozfQ.kOnozy6q1L9C_wQGy_qp69Bcurt9buUKRY9_PxaVeMM",
+  "hasMore": true,
+  "highWaterRevision": 18,
+  "epoch": 1
+}

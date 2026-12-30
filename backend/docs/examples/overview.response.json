@@ -1,0 +1,114 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-30T12:00:00.000Z",
+  "reportingCurrency": "INR",
+  "coverage": {
+    "complete": false,
+    "warnings": [
+      {
+        "code": "CARD_EXPOSURE_INCOMPLETE",
+        "message": "Card exposure is incomplete; unknown components are not treated as zero",
+        "recordIds": [
+          "card-aurora-addon"
+        ]
+      }
+    ]
+  },
+  "cash": {
+    "totalMinor": "28500000",
+    "complete": true,
+    "accounts": [
+      {
+        "accountId": "acct-everyday",
+        "balanceMinor": "28500000",
+        "balanceType": "ledger",
+        "asOf": "2026-12-30T12:00:00Z",
+        "provenance": "manual",
+        "snapshotId": "bal-everyday-20261230"
+      }
+    ],
+    "sources": [
+      "bal-everyday-20261230"
+    ]
+  },
+  "cards": {
+    "knownExposureMinor": "11450000",
+    "complete": false,
+    "items": [
+      {
+        "cardId": "card-aurora",
+        "snapshotId": "snap-aurora-20261230",
+        "exposureMinor": "11450000",
+        "knownPartMinor": "11450000",
+        "complete": true,
+        "missingComponents": [],
+        "pendingMinor": "150000",
+        "creditLimitMinor": "30000000",
+        "issuerStatedOutstandingMinor": null,
+        "issuerMinusEstimateMinor": null,
+        "issuerReconciliation": "unavailable",
+        "estimatedUtilizationBps": "3817",
+        "issuerUtilizationBps": null
+      },
+      {
+        "cardId": "card-aurora-addon",
+        "snapshotId": null,
+        "exposureMinor": null,
+        "knownPartMinor": "0",
+        "complete": false,
+        "missingComponents": [
+          "remainingBilled",
+          "postedUnbilled",
+          "futureEmiPrincipal"
+        ],
+        "pendingMinor": null,
+        "creditLimitMinor": null,
+        "issuerStatedOutstandingMinor": null,
+        "issuerMinusEstimateMinor": null,
+        "issuerReconciliation": "unavailable",
+        "estimatedUtilizationBps": null,
+        "issuerUtilizationBps": null
+      }
+    ],
+    "limitGroups": [
+      {
+        "groupId": "limit-aurora",
+        "cardIds": [
+          "card-aurora",
+          "card-aurora-addon"
+        ],
+        "creditLimitMinor": "30000000",
+        "exposureMinor": null,
+        "complete": false,
+        "mixedCurrency": false,
+        "estimatedUtilizationBps": null
+      }
+    ]
+  },
+  "loans": {
+    "nonCardOutstandingMinor": "45000000",
+    "cardLinkedCount": 1,
+    "nonCardCount": 1
+  },
+  "investments": {
+    "totalValueMinor": "17250000",
+    "complete": true,
+    "items": [
+      {
+        "holdingId": "hold-index",
+        "valueMinor": "17250000",
+        "asOf": "2026-12-30T00:00:00Z",
+        "valuationId": "val-index-20261230",
+        "absoluteReturnBps": "1500",
+        "xirrBps": "798",
+        "xirrNote": "computed from complete dated flows"
+      }
+    ]
+  },
+  "netWorth": {
+    "assetsMinor": "45750000",
+    "liabilitiesMinor": "56450000",
+    "netWorthMinor": "-10700000",
+    "isTrueTotal": false
+  }
+}

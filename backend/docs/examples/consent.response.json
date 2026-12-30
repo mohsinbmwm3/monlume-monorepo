@@ -1,0 +1,10 @@
+{
+  "sync": {
+    "state": "enabled",
+    "consentVersion": 1,
+    "consentUpdatedAt": "2026-12-30T12:00:00.000Z",
+    "epoch": 1,
+    "wipePending": false,
+    "requiredConsentVersion": 1
+  }
+}

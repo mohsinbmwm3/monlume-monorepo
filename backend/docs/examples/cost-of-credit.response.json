@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "currency": "INR",
+  "excludedCurrencies": [],
+  "charges": {
+    "interestMinor": "82500",
+    "feesMinor": "59000",
+    "taxesMinor": "25500",
+    "reversalsMinor": "59000",
+    "netMinor": "108000"
+  },
+  "confirmedPaymentsMinor": "1500000",
+  "outstandingMinor": "3254500",
+  "futureEmiPrincipalMinor": "6000000",
+  "futureEmiPrincipalComplete": false,
+  "futureEmiPrincipalCompleteness": {
+    "knownCards": 1,
+    "unknownCards": 1
+  },
+  "purchasesMinor": "1646500",
+  "byCard": [
+    {
+      "cardId": "card-aurora",
+      "interestMinor": "82500",
+      "feesMinor": "59000",
+      "taxesMinor": "25500",
+      "reversalsMinor": "59000",
+      "netMinor": "108000"
+    }
+  ],
+  "byCategory": [
+    {
+      "category": "financeInterest",
+      "amountMinor": "82500",
+      "count": 1
+    },
+    {
+      "category": "annualFee",
+      "amountMinor": "59000",
+      "count": 1
+    },
+    {
+      "category": "reversal",
+      "amountMinor": "59000",
+      "count": 1
+    },
+    {
+      "category": "gst",
+      "amountMinor": "25500",
+      "count": 1
+    }
+  ],
+  "byBucket": [
+    {
+      "start": "2026-12-01",
+      "interestMinor": "82500",
+      "feesMinor": "59000",
+      "taxesMinor": "25500",
+      "reversalsMinor": "59000",
+      "netMinor": "108000"
+    }
+  ],
+  "duplicatesExcluded": 0,
+  "statementCount": 1,
+  "needsReviewCount": 0,
+  "missingStatementCount": 0,
+  "estimatedLineCount": 0
+}

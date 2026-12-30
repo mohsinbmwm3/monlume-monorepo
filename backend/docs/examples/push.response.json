@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "results": [
+    {
+      "mutationId": "00000000-0000-4000-8000-000000000001",
+      "status": "accepted",
+      "kind": "bankAccount",
+      "recordId": "acct-everyday",
+      "version": 1,
+      "revision": 1
+    },
+    {
+      "mutationId": "00000000-0000-4000-8000-000000000002",
+      "status": "accepted",
+      "kind": "balanceSnapshot",
+      "recordId": "bal-everyday-20261230",
+      "version": 1,
+      "revision": 2
+    }
+  ],
+  "highWaterRevision": 2,
+  "epoch": 1
+}
