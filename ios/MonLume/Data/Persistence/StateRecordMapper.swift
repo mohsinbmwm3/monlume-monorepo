@@ -14,7 +14,7 @@ enum StateRecordMapper {
 
     enum Kind {
         static let meta = "meta", card = "card", entry = "entry", statement = "statement", holding = "holding"
-        static let goal = "goal", emi = "emiplan", snapshot = "snapshot", source = "source"
+        static let goal = "goal", emi = "emiplan", snapshot = "snapshot", source = "source", sync = "syncmeta"
     }
 
     static func records(from s: PersistedState) throws -> [RecordPayload] {
@@ -33,6 +33,7 @@ enum StateRecordMapper {
         for x in s.data.emiPlans { out.append(try rec(Kind.emi, x.id, x)) }
         for x in s.data.snapshots { out.append(try rec(Kind.snapshot, x.id, x)) }
         for x in s.data.sources { out.append(try rec(Kind.source, x.id, x)) }
+        if let sync = s.sync { out.append(try rec(Kind.sync, "sync", sync)) }   // same commit as the data it describes
         return out
     }
 
@@ -42,7 +43,7 @@ enum StateRecordMapper {
         func all<T: Decodable>(_ kind: String, _ t: T.Type) throws -> [T] {
             try records.filter { $0.kind == kind }.map { try dec.decode(T.self, from: $0.data) }
         }
-        let known: Set<String> = [Kind.meta, Kind.card, Kind.entry, Kind.statement, Kind.holding, Kind.goal, Kind.emi, Kind.snapshot, Kind.source]
+        let known: Set<String> = [Kind.meta, Kind.card, Kind.entry, Kind.statement, Kind.holding, Kind.goal, Kind.emi, Kind.snapshot, Kind.source, Kind.sync]
         guard records.allSatisfy({ known.contains($0.kind) }),
               let metaRec = records.first(where: { $0.kind == Kind.meta }) else { throw RecordStoreError.corrupt }
         let meta = try dec.decode(Meta.self, from: metaRec.data)
@@ -56,6 +57,7 @@ enum StateRecordMapper {
         data.emiPlans = try all(Kind.emi, EMIPlan.self)
         data.snapshots = try all(Kind.snapshot, NetWorthSnapshot.self)
         data.sources = try all(Kind.source, SourceDocument.self)
-        return PersistedState(hasOnboarded: meta.hasOnboarded, isDemo: meta.isDemo, data: data, prefs: meta.prefs)
+        let sync = try records.first(where: { $0.kind == Kind.sync }).map { try dec.decode(SyncMetadata.self, from: $0.data) }
+        return PersistedState(hasOnboarded: meta.hasOnboarded, isDemo: meta.isDemo, data: data, prefs: meta.prefs, sync: sync)
     }
 }

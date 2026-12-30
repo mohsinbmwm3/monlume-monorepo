@@ -5,6 +5,8 @@ struct PersistedState: Codable {
     var isDemo: Bool
     var data: FinanceData
     var prefs: Preferences
+    /// Cloud-sync bookkeeping (consent, cursor, outbox, mirror). nil until the user turns sync on. Optional so older saved state still decodes.
+    var sync: SyncMetadata? = nil
 }
 
 /// Why a store couldn't be read. The app never replaces or resets a store because of one of these.
