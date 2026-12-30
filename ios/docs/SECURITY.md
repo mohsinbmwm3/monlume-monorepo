@@ -1,0 +1,44 @@
+# MonLume security design
+
+Status: implemented in source, **not yet compiled or run**. See QA.md. No independent audit has been done, and nothing here is a blanket security claim.
+
+## Scope
+Local, offline protection of personal finance data on one iPhone or iPad. Demo data is fictional and stays in a plaintext Data Protection file. Real-data entry is gated off (see release gates).
+
+## What is built
+| Area | Design | Code |
+|---|---|---|
+| Cipher | CryptoKit AES-256-GCM, random 96-bit nonce per seal, no custom crypto, no fixed IVs | Core/Security/VaultCrypto.swift |
+| Envelope | "MLV" header (version, key version, schema, revision, kind, id) authenticated as AAD together with the vault ID. Tampering, truncation, record swaps and wrong-vault use fail to open | VaultCrypto.swift |
+| Keys | One random 256-bit key per vault and version, held as a non-synchronizable Keychain item, `WhenUnlockedThisDeviceOnly`, `.userPresence` access control. Never derived from a PIN, never stored beside ciphertext | VaultKeyManager.swift, KeychainStore.swift |
+| Unlock | LocalAuthentication `.deviceOwnerAuthentication` (biometrics, device passcode fallback). A device passcode is required to create a vault | DeviceAuthentication.swift, VaultSession.swift |
+| Key lifecycle | Create (never overwrites), load, rotate (add version N+1), re-encrypt in resumable batches, retire only after `keyVersionsInUse` excludes it | VaultKeyManager, EncryptedRecordStore |
+| Missing key | Unlock never creates a key. Missing key with existing data gives `keyMissing`, a recovery state | VaultSession.unlock |
+| Storage | File per record, manifest written last (commit point), revisioned immutable files, hashed file names, Data Protection `.complete`, excluded from backup. Load fails closed on any missing, swapped, rolled-back or tampered file | EncryptedRecordStore.swift, ProtectedFileStore.swift |
+| Migration | Plaintext to vault copy, read back, exact fingerprint comparison, then marker. Source is never modified or deleted | PlaintextMigrator.swift |
+| Privacy | Lock on background, shield on inactive/background, in-memory data cleared on lock, balances maskable, export created on demand and removed afterwards | SessionCoordinator, PrivacyShield, SettingsView |
+| Money input | Exact decimal parsing, range limits, no trapping conversions | Domain/Money/Money.swift |
+
+## Known limits (stated plainly)
+- Keys are Keychain items, not Secure Enclave keys. Swift gives no guaranteed zeroisation of every in-memory copy.
+- Record kind and ID, key version and revision are in the plaintext, authenticated header. Payloads, amounts and names are not.
+- File sizes and record counts are visible to someone with file access.
+- A jailbroken or compromised running device can read data while unlocked.
+- Rollback of the whole store to an older consistent snapshot is not detected (no monotonic counter yet).
+- Deleting the app or losing the Keychain item makes the vault unreadable. There is no recovery path yet.
+
+## Decisions recorded (30 Dec 2026, from owner review; confirm before treating as final)
+- Recovery: recommended direction is an encrypted, portable backup and restore, with optional cloud recovery later. Not built yet; real data stays gated until it is.
+- Storage: keep the encrypted file store provisionally; benchmark with 50,000 transactions before deciding on a database-backed store.
+- Plaintext sources: keep until migration and recovery are verified.
+- Wire money: JSON string of minor units (implemented as `WireMinor`).
+
+## Release gates (owner approval required before real data)
+1. **Recovery policy.** Options: device-only (no recovery), user-held recovery code, or encrypted export. Until chosen, `AppConfig.realDataEntryEnabled` is false in Release builds.
+2. **Store technology.** The project had no SwiftData; a file-per-record encrypted store was chosen over a SwiftData envelope. Confirm or redirect before rollout.
+3. **Migration rollout.** Approve when (or whether) plaintext sources may be removed. Today they are only ever retained.
+4. **Device verification.** Keychain `.userPresence`, biometrics, lockout, backup exclusion and Data Protection must be tested on a physical device. The simulator cannot prove them.
+5. **Independent review** of the crypto and key lifecycle if the app will hold real data.
+
+## Never stored
+PAN, CVV, PINs, passwords, OTPs, mailbox tokens. Nothing sensitive in UserDefaults, URLs, logs or analytics.
