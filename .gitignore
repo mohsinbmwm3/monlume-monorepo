@@ -1,0 +1,95 @@
+# ---- OS / editor ----
+.DS_Store
+.AppleDouble
+.LSOverride
+Thumbs.db
+*.swp
+*~
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.iml
+
+# ---- Swift / Xcode ----
+# The Xcode project is generated from ios/project.yml with XcodeGen.
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+DerivedData/
+build/
+.build/
+.swiftpm/
+*.xcuserstate
+*.xcscmblueprint
+*.moved-aside
+*.ipa
+*.dSYM.zip
+*.dSYM
+*.xcarchive
+*.hmap
+
+# ---- Android / Gradle (reserved) ----
+android/.gradle/
+android/build/
+android/**/build/
+android/local.properties
+android/captures/
+android/.externalNativeBuild/
+android/.cxx/
+.gradle/
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# ---- Node / TypeScript ----
+node_modules/
+npm-debug.log*
+yarn-error.log*
+.npm/
+.eslintcache
+coverage/
+*.tsbuildinfo
+backend/dist/
+
+# ---- AWS SAM / CloudFormation ----
+.aws-sam/
+samconfig.toml
+cdk.out/
+.serverless/
+packaged.yaml
+dynamodb-local-data/
+
+# ---- Secrets and credentials (never commit) ----
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p8
+*.p12
+*.cer
+*.crt
+*.mobileprovision
+*.provisionprofile
+*.certSigningRequest
+credentials
+credentials.json
+secrets.*
+*.secret
+service-account*.json
+google-services.json
+GoogleService-Info.plist
+
+# ---- Local data (real user data must never be committed) ----
+*.sqlite
+*.sqlite3
+*.db
+*.mlrec
+monlume-state.json
+finpilot-state.json
+active-store.json
+
+# ---- Scratch ----
+tmp/
+*.log
