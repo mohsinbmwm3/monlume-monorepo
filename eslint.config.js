@@ -20,7 +20,7 @@ export default tseslint.config(
   },
   {
     // Tests inspect untyped JSON response bodies.
-    files: ['tests/**/*.ts'],
+    files: ['tests/**/*.ts', 'scripts/**/*.ts'],
     rules: { '@typescript-eslint/no-explicit-any': 'off' },
   },
   {

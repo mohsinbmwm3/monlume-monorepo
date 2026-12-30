@@ -4,7 +4,7 @@ const h = { 'x-local-identity': 'alice' };
 
 async function get(path: string, headers: Record<string, string> = h) {
   const r = await fetch(`${base}${path}`, { headers });
-  return { status: r.status, body: (await r.json()) as any };
+  return { status: r.status, body: (await r.json()) as Record<string, any> };
 }
 const check = (name: string, ok: boolean) => {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`);
