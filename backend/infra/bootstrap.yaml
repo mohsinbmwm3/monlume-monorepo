@@ -1,0 +1,517 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  MonLume dev bootstrap (run ONCE by the account owner in the AWS console, never by the developer identity).
+  Creates a versioned private artifact bucket, a scoped CloudFormation execution role, a mandatory IAM permissions
+  boundary for the two Lambda runtime roles, and a least-privilege deployer policy for the IAM user monlume-developer.
+  No administrator policy is granted. Derived from backend/template.yaml; see docs/DEPLOYMENT.md section 4.
+
+Parameters:
+  DeveloperUserName:
+    Type: String
+    Default: monlume-developer
+  AppStackName:
+    Type: String
+    Default: monlume-dev
+    AllowedValues: [monlume-dev]
+  UserPoolId:
+    Type: String
+    Default: ''
+    Description: Leave empty for the first deployment. After the app stack exists, update this stack with the user pool id (output UserPoolId) to narrow Cognito permissions from "pools tagged app=monlume, stage=dev" to that exact pool.
+  AllowExecuteChangeSet:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['false', 'true']
+    Description: Preferred path is that the owner executes the reviewed change set in the console. Only set 'true' to let monlume-developer execute exactly the change set named in ApprovedChangeSetName, then set it back to 'false'.
+  ApprovedChangeSetName:
+    Type: String
+    Default: NOT-APPROVED
+    Description: Exact name of the reviewed change set (see the review manifest). Used as the cloudformation:ChangeSetName condition.
+  AllowStackDeletion:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['false', 'true']
+    Description: Set 'true' only for the cleanup runbook.
+
+Conditions:
+  ExecuteAllowed: !Equals [!Ref AllowExecuteChangeSet, 'true']
+  DeleteAllowed: !Equals [!Ref AllowStackDeletion, 'true']
+  HasPoolId: !Not [!Equals [!Ref UserPoolId, '']]
+
+Resources:
+  # ---------- Private, versioned artifact bucket ----------
+  ArtifactBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Delete # versions must be emptied first (runbook); it only ever holds build artifacts
+    Properties:
+      BucketName: !Sub ${AppStackName}-artifacts-${AWS::AccountId}-${AWS::Region}
+      PublicAccessBlockConfiguration: { BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true }
+      OwnershipControls: { Rules: [{ ObjectOwnership: BucketOwnerEnforced }] }
+      VersioningConfiguration: { Status: Enabled } # the reviewed artifact is pinned by VersionId; an overwrite creates a new version and cannot alter it
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 } # SSE-S3: no KMS key, no key charges
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-artifacts
+            Status: Enabled
+            ExpirationInDays: 90
+            NoncurrentVersionExpiration: { NoncurrentDays: 90 }
+            AbortIncompleteMultipartUpload: { DaysAfterInitiation: 3 }
+
+  ArtifactBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref ArtifactBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource: [!GetAtt ArtifactBucket.Arn, !Sub '${ArtifactBucket.Arn}/*']
+            Condition: { Bool: { 'aws:SecureTransport': 'false' } }
+          - Sid: DeveloperCannotRewriteHistoryOrBucketSettings
+            Effect: Deny
+            Principal: { AWS: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:user/${DeveloperUserName}' }
+            Action: [s3:DeleteObject, s3:DeleteObjectVersion, s3:PutBucketVersioning, s3:PutLifecycleConfiguration, s3:PutBucketPolicy, s3:DeleteBucketPolicy, s3:PutEncryptionConfiguration]
+            Resource: [!GetAtt ArtifactBucket.Arn, !Sub '${ArtifactBucket.Arn}/*']
+
+  # ---------- Mandatory permissions boundary for the two Lambda runtime roles ----------
+  LambdaRoleBoundary:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: !Sub ${AppStackName}-lambda-boundary
+      Description: Upper bound for MonLume Lambda runtime roles. A role carrying it can never exceed this.
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: OwnLogs
+            Effect: Allow
+            Action: [logs:CreateLogStream, logs:PutLogEvents]
+            Resource: !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/monlume/dev/*:*
+          - Sid: AppTables
+            Effect: Allow
+            Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem, dynamodb:Query, dynamodb:BatchWriteItem, dynamodb:ConditionCheckItem]
+            Resource:
+              - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${AppStackName}-*
+              - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${AppStackName}-*/index/*
+          - Sid: CursorKeyOnly
+            Effect: Allow
+            Action: ssm:GetParameter
+            Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/monlume/dev/cursor-signing-key
+          - Sid: DefaultSsmKeyViaSsmOnly
+            Effect: Allow
+            Action: kms:Decrypt
+            Resource: !Sub arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*
+            Condition: { StringEquals: { 'kms:ViaService': !Sub 'ssm.${AWS::Region}.amazonaws.com' } }
+
+  # ---------- CloudFormation execution role ----------
+  # Trust: the CloudFormation service principal (documented for stack service roles). aws:SourceArn / aws:SourceAccount
+  # are NOT used here: AWS documents them for registry-extension roles only, and an unverified condition could break
+  # AssumeRole. Compensating control: only the developer policy below can pass this role, and only to CloudFormation.
+  CloudFormationExecutionRole:
+    Type: AWS::IAM::Role
+    Metadata:
+      cfn-lint: { config: { ignore_checks: [W3037] } } # its action list lacks apigateway:TagResource, which AWS's live schema declares; tests/unit/provider-permissions.test.ts checks this policy
+    Properties:
+      RoleName: !Sub ${AppStackName}-cfn-exec
+      Description: Used only by CloudFormation for the monlume-dev stack. Scoped to monlume-dev-* resources and unable to change itself.
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - { Effect: Allow, Principal: { Service: cloudformation.amazonaws.com }, Action: 'sts:AssumeRole' }
+      Policies:
+        - PolicyName: monlume-dev-stack-resources
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              # ---- SAM transform: CloudFormation expands the template with THIS role when a change set names it ----
+              - Sid: ExpandSamTransformOnly
+                Effect: Allow
+                Action: cloudformation:CreateChangeSet
+                Resource: !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:aws:transform/Serverless-2016-10-31
+              # ---- Cognito: tag-scoped (documented resource-level condition: aws:ResourceTag on userpool) ----
+              - Sid: CognitoCreateOnlyTaggedPool
+                Effect: Allow
+                Action: [cognito-idp:CreateUserPool]
+                Resource: '*' # the pool does not exist yet; the request tags are the scope
+                Condition:
+                  StringEquals:
+                    'aws:RequestTag/app': monlume
+                    'aws:RequestTag/stage': dev
+                    'aws:RequestedRegion': !Ref 'AWS::Region'
+              - Sid: CognitoTagPoolWhileCreating # creation also checks TagResource, before the pool carries any tag
+                Effect: Allow
+                Action: [cognito-idp:TagResource]
+                Resource: '*'
+                Condition:
+                  StringEquals: { 'aws:RequestTag/app': monlume, 'aws:RequestTag/stage': dev, 'aws:RequestedRegion': !Ref 'AWS::Region' }
+                  'Null': { 'aws:ResourceTag/app': 'true' } # never re-tags a pool that already belongs to an app
+              - Sid: CognitoManageOwnPool
+                Effect: Allow
+                Action:
+                  - cognito-idp:UpdateUserPool
+                  - cognito-idp:DeleteUserPool
+                  - cognito-idp:DescribeUserPool
+                  - cognito-idp:CreateUserPoolClient
+                  - cognito-idp:UpdateUserPoolClient
+                  - cognito-idp:DeleteUserPoolClient
+                  - cognito-idp:DescribeUserPoolClient
+                  - cognito-idp:CreateUserPoolDomain
+                  - cognito-idp:UpdateUserPoolDomain
+                  - cognito-idp:DeleteUserPoolDomain
+                  - cognito-idp:CreateResourceServer
+                  - cognito-idp:UpdateResourceServer
+                  - cognito-idp:DeleteResourceServer
+                  - cognito-idp:DescribeResourceServer
+                  - cognito-idp:SetUserPoolMfaConfig
+                  - cognito-idp:GetUserPoolMfaConfig
+                  - cognito-idp:TagResource
+                  - cognito-idp:UntagResource
+                  - cognito-idp:ListTagsForResource
+                  - cognito-idp:ListUserPoolClientSecrets # part of the client read handler; this client has no secret
+                Resource: !If
+                  - HasPoolId
+                  - !Sub arn:${AWS::Partition}:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/${UserPoolId}
+                  - !Sub arn:${AWS::Partition}:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/*
+                Condition:
+                  StringEquals: { 'aws:ResourceTag/app': monlume, 'aws:ResourceTag/stage': dev }
+              - Sid: CognitoDomainLookup # DescribeUserPoolDomain has no resource type
+                Effect: Allow
+                Action: cognito-idp:DescribeUserPoolDomain
+                Resource: '*'
+              # ---- DynamoDB ----
+              - Sid: DynamoDbTables
+                Effect: Allow
+                Action:
+                  - dynamodb:CreateTable
+                  - dynamodb:DeleteTable
+                  - dynamodb:UpdateTable
+                  - dynamodb:DescribeTable
+                  - dynamodb:UpdateContinuousBackups
+                  - dynamodb:DescribeContinuousBackups
+                  - dynamodb:UpdateTimeToLive
+                  - dynamodb:DescribeTimeToLive
+                  - dynamodb:TagResource
+                  - dynamodb:UntagResource
+                  - dynamodb:ListTagsOfResource
+                  - dynamodb:DescribeContributorInsights
+                  - dynamodb:DescribeKinesisStreamingDestination
+                  - dynamodb:GetResourcePolicy
+                Resource:
+                  - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${AppStackName}-*
+                  - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${AppStackName}-*/index/*
+              # ---- Lambda ----
+              - Sid: Lambda
+                Effect: Allow
+                Action:
+                  - lambda:CreateFunction
+                  - lambda:DeleteFunction
+                  - lambda:UpdateFunctionCode
+                  - lambda:UpdateFunctionConfiguration
+                  - lambda:GetFunction
+                  - lambda:GetFunctionConfiguration
+                  - lambda:AddPermission
+                  - lambda:RemovePermission
+                  - lambda:GetPolicy
+                  - lambda:PutFunctionConcurrency
+                  - lambda:DeleteFunctionConcurrency
+                  - lambda:TagResource
+                  - lambda:UntagResource
+                  - lambda:ListTags
+                  - lambda:GetFunctionCodeSigningConfig
+                  - lambda:GetFunctionRecursionConfig
+                  - lambda:GetRuntimeManagementConfig
+                  - lambda:GetFunctionScalingConfig
+                Resource: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AppStackName}-*
+              # ---- API Gateway (HTTP API): IAM resources are path based and cannot be scoped by name ----
+              - Sid: ApiGatewayHttpApi
+                Effect: Allow
+                Action: [apigateway:GET, apigateway:POST, apigateway:PUT, apigateway:PATCH, apigateway:DELETE, apigateway:TagResource, apigateway:UntagResource]
+                Resource:
+                  - !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}::/apis
+                  - !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}::/apis/*
+                  - !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}::/tags/*
+              # ---- Logs ----
+              - Sid: LogGroups
+                Effect: Allow
+                Action: [logs:CreateLogGroup, logs:DeleteLogGroup, logs:PutRetentionPolicy, logs:DeleteRetentionPolicy, logs:TagResource, logs:UntagResource, logs:ListTagsForResource, logs:GetDataProtectionPolicy, logs:DeleteDataProtectionPolicy, logs:DescribeIndexPolicies]
+                Resource: !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/monlume/dev/*
+              - Sid: LogGroupLookupAndAccessLogDelivery # account-wide: API Gateway access logs write a log-group resource policy
+                Effect: Allow
+                Action:
+                  - logs:DescribeLogGroups
+                  - logs:CreateLogDelivery
+                  - logs:GetLogDelivery
+                  - logs:UpdateLogDelivery
+                  - logs:DeleteLogDelivery
+                  - logs:ListLogDeliveries
+                  - logs:PutResourcePolicy
+                  - logs:DescribeResourcePolicies
+                Resource: '*'
+              # ---- EventBridge, SNS, CloudWatch, Budgets ----
+              - Sid: ScheduleRule
+                Effect: Allow
+                Action: [events:PutRule, events:DeleteRule, events:DescribeRule, events:ListTargetsByRule, events:PutTargets, events:RemoveTargets, events:EnableRule, events:DisableRule, events:TagResource, events:UntagResource, events:ListTagsForResource]
+                Resource: !Sub arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:rule/${AppStackName}-*
+              - Sid: Sns
+                Effect: Allow
+                Action: [sns:CreateTopic, sns:DeleteTopic, sns:GetTopicAttributes, sns:SetTopicAttributes, sns:Subscribe, sns:Unsubscribe, sns:TagResource, sns:UntagResource, sns:ListTagsForResource, sns:GetDataProtectionPolicy]
+                Resource: !Sub arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:${AppStackName}-*
+              - Sid: SnsSubscriptionLookup
+                Effect: Allow
+                Action: [sns:GetSubscriptionAttributes, sns:ListSubscriptionsByTopic]
+                Resource: '*'
+              - Sid: Alarms
+                Effect: Allow
+                Action: [cloudwatch:PutMetricAlarm, cloudwatch:DeleteAlarms, cloudwatch:TagResource, cloudwatch:UntagResource, cloudwatch:ListTagsForResource]
+                Resource: !Sub arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:${AppStackName}-*
+              - Sid: AlarmLookup
+                Effect: Allow
+                Action: cloudwatch:DescribeAlarms
+                Resource: '*'
+              - Sid: Budget
+                Effect: Allow
+                Action: [budgets:ViewBudget, budgets:ModifyBudget, budgets:TagResource, budgets:UntagResource, budgets:ListTagsForResource]
+                Resource: !Sub arn:${AWS::Partition}:budgets::${AWS::AccountId}:budget/${AppStackName}-*
+              - Sid: BudgetReadsPrimaryBillingView # read-only; declared by the AWS::Budgets::Budget handlers
+                Effect: Allow
+                Action: billing:GetBillingViewData
+                Resource: !Sub arn:${AWS::Partition}:billing::${AWS::AccountId}:billingview/primary
+              # ---- IAM: exactly the two runtime roles, never anything else ----
+              - Sid: CreateRuntimeRolesOnlyWithBoundary
+                Effect: Allow
+                Action: [iam:CreateRole, iam:PutRolePermissionsBoundary]
+                Resource:
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${AppStackName}-api-role
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${AppStackName}-purge-role
+                Condition: { StringEquals: { 'iam:PermissionsBoundary': !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${AppStackName}-lambda-boundary' } }
+              - Sid: ManageRuntimeRoles
+                Effect: Allow
+                Action: [iam:GetRole, iam:DeleteRole, iam:TagRole, iam:UntagRole, iam:PutRolePolicy, iam:GetRolePolicy, iam:DeleteRolePolicy, iam:ListRolePolicies, iam:ListAttachedRolePolicies, iam:ListRoleTags, iam:UpdateRole, iam:UpdateRoleDescription]
+                Resource:
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${AppStackName}-api-role
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${AppStackName}-purge-role
+              - Sid: PassRuntimeRolesToLambdaOnly
+                Effect: Allow
+                Action: iam:PassRole
+                Resource:
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${AppStackName}-api-role
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${AppStackName}-purge-role
+                Condition: { StringEquals: { 'iam:PassedToService': lambda.amazonaws.com } }
+              - Sid: ReadDeploymentArtifacts
+                Effect: Allow
+                Action: [s3:GetObject, s3:GetObjectVersion]
+                Resource: !Sub '${ArtifactBucket.Arn}/*'
+              # ---- Explicit denies: no self-modification, no boundary removal, no policy tampering, no new principals ----
+              - Sid: DenyChangingThisRoleTheBoundaryOrDeployPolicies
+                Effect: Deny
+                Action: 'iam:*'
+                Resource:
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${AppStackName}-cfn-exec
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${AppStackName}-lambda-boundary
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${AppStackName}-developer-deploy
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${AppStackName}-execute-changeset
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/${AppStackName}-delete-stack
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:user/${DeveloperUserName}
+              - Sid: DenyBoundaryRemovalAndPrivilegeEscalation
+                Effect: Deny
+                Action:
+                  - iam:DeleteRolePermissionsBoundary
+                  - iam:DeleteUserPermissionsBoundary
+                  - iam:PutUserPermissionsBoundary
+                  - iam:AttachRolePolicy
+                  - iam:DetachRolePolicy
+                  - iam:UpdateAssumeRolePolicy
+                  - iam:CreatePolicy
+                  - iam:CreatePolicyVersion
+                  - iam:SetDefaultPolicyVersion
+                  - iam:DeletePolicy
+                  - iam:DeletePolicyVersion
+                  - iam:AttachUserPolicy
+                  - iam:PutUserPolicy
+                  - iam:AttachGroupPolicy
+                  - iam:PutGroupPolicy
+                  - iam:CreateUser
+                  - iam:CreateAccessKey
+                  - iam:CreateLoginProfile
+                  - iam:UpdateLoginProfile
+                  - iam:CreateServiceLinkedRole
+                  - iam:CreateInstanceProfile
+                Resource: '*'
+
+  # ---------- Deployer policy for the IAM user: no IAM writes, no admin ----------
+  DeveloperDeployPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: !Sub ${AppStackName}-developer-deploy
+      Users: [!Ref DeveloperUserName]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: CreateChangeSetsViaScopedRoleOnly # a change set must name the execution role; omitting it is denied
+            Effect: Allow
+            Action: cloudformation:CreateChangeSet
+            Resource: !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${AppStackName}/*
+            Condition: { StringEquals: { 'cloudformation:RoleArn': !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${AppStackName}-cfn-exec' } }
+          - Sid: SamTransform
+            Effect: Allow
+            Action: cloudformation:CreateChangeSet
+            Resource: !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:aws:transform/Serverless-2016-10-31
+          - Sid: AppStackReadAndChangeSetHousekeeping
+            Effect: Allow
+            Action:
+              - cloudformation:DescribeStacks
+              - cloudformation:DescribeStackEvents
+              - cloudformation:DescribeStackResource
+              - cloudformation:DescribeStackResources
+              - cloudformation:ListStackResources
+              - cloudformation:DescribeChangeSet
+              - cloudformation:ListChangeSets
+              - cloudformation:DeleteChangeSet
+              - cloudformation:GetTemplate
+              - cloudformation:GetTemplateSummary
+            Resource: !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${AppStackName}/*
+          - Sid: ReadBootstrapOutputsOnly # changeset.sh reads the bucket, role and boundary from these outputs
+            Effect: Allow
+            Action: cloudformation:DescribeStacks
+            Resource: !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${AppStackName}-bootstrap/*
+          - Sid: StackLookupAndValidate
+            Effect: Allow
+            Action: [cloudformation:ValidateTemplate, cloudformation:ListStacks]
+            Resource: '*'
+          - Sid: PassOnlyTheExecutionRoleToCloudFormation
+            Effect: Allow
+            Action: iam:PassRole
+            Resource: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${AppStackName}-cfn-exec
+            Condition: { StringEquals: { 'iam:PassedToService': cloudformation.amazonaws.com } }
+          - Sid: ArtifactBucketReadWriteNoDelete
+            Effect: Allow
+            Action: [s3:PutObject, s3:GetObject, s3:GetObjectVersion, s3:ListBucket, s3:ListBucketVersions, s3:GetBucketLocation, s3:GetBucketVersioning]
+            Resource: [!GetAtt ArtifactBucket.Arn, !Sub '${ArtifactBucket.Arn}/*']
+          - Sid: CursorKeyWriteOnly
+            Effect: Allow
+            Action: [ssm:PutParameter, ssm:DeleteParameter, ssm:AddTagsToResource]
+            Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/monlume/dev/*
+          - Sid: SsmDescribeMetadataOnly
+            Effect: Allow
+            Action: ssm:DescribeParameters
+            Resource: '*'
+          - Sid: SyntheticTestUsersInTheMonLumePoolOnly
+            Effect: Allow
+            Action:
+              - cognito-idp:AdminCreateUser
+              - cognito-idp:AdminSetUserPassword
+              - cognito-idp:AdminDeleteUser
+              - cognito-idp:AdminGetUser
+              - cognito-idp:AdminUserGlobalSignOut
+              - cognito-idp:AdminDisableUser
+              - cognito-idp:AdminEnableUser
+              - cognito-idp:ListUsers
+              - cognito-idp:DescribeUserPool
+              - cognito-idp:DescribeUserPoolClient
+              - cognito-idp:DescribeResourceServer
+              - cognito-idp:GetUserPoolMfaConfig
+            Resource: !If
+              - HasPoolId
+              - !Sub arn:${AWS::Partition}:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/${UserPoolId}
+              - !Sub arn:${AWS::Partition}:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/*
+            Condition: { StringEquals: { 'aws:ResourceTag/app': monlume, 'aws:ResourceTag/stage': dev } }
+          - Sid: CognitoDomainLookup
+            Effect: Allow
+            Action: cognito-idp:DescribeUserPoolDomain
+            Resource: '*'
+          - Sid: ReadOnlyVerification
+            Effect: Allow
+            Action:
+              - dynamodb:DescribeTable
+              - dynamodb:DescribeContinuousBackups
+              - dynamodb:DescribeTimeToLive
+              - lambda:GetFunction
+              - lambda:GetFunctionConfiguration
+              - lambda:GetFunctionConcurrency
+              - lambda:GetPolicy
+              - lambda:ListFunctionUrlConfigs
+              - lambda:InvokeFunction
+              - events:DescribeRule
+              - sns:GetTopicAttributes
+              - sns:ListSubscriptionsByTopic
+              - budgets:ViewBudget
+              - logs:DescribeLogGroups
+              - logs:DescribeLogStreams
+              - logs:FilterLogEvents
+              - logs:GetLogEvents
+              - iam:GetRole
+            Resource:
+              - !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${AppStackName}-*
+              - !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AppStackName}-*
+              - !Sub arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:rule/${AppStackName}-*
+              - !Sub arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:${AppStackName}-*
+              - !Sub arn:${AWS::Partition}:budgets::${AWS::AccountId}:budget/${AppStackName}-*
+              - !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/monlume/dev/*
+              - !Sub arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/monlume/dev/*:*
+              - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${AppStackName}-api-role
+              - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${AppStackName}-purge-role
+          - Sid: ReadOnlyAccountLevel
+            Effect: Allow
+            Action: [lambda:GetAccountSettings, cloudwatch:DescribeAlarms, apigateway:GET]
+            Resource: '*'
+          - Sid: HardDenies
+            Effect: Deny
+            Action:
+              - iam:CreateUser
+              - iam:CreateAccessKey
+              - iam:AttachUserPolicy
+              - iam:PutUserPolicy
+              - iam:CreateRole
+              - iam:CreatePolicy
+              - iam:CreatePolicyVersion
+              - iam:SetDefaultPolicyVersion
+              - iam:DeletePolicy
+              - iam:DeletePolicyVersion
+              - iam:AttachRolePolicy
+              - iam:PutRolePolicy
+              - iam:DeleteRolePermissionsBoundary
+              - iam:PutRolePermissionsBoundary
+              - iam:UpdateAssumeRolePolicy
+              - organizations:*
+              - account:*
+              - billing:*
+              - aws-portal:*
+            Resource: '*'
+
+  # Execution is NOT granted to the developer by default. The owner executes the reviewed change set in the console.
+  ExecuteChangeSetPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: !Sub ${AppStackName}-execute-changeset
+      Users: !If [ExecuteAllowed, [!Ref DeveloperUserName], !Ref 'AWS::NoValue']
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: cloudformation:ExecuteChangeSet
+            Resource: !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${AppStackName}/*
+            Condition: { StringEquals: { 'cloudformation:ChangeSetName': !Ref ApprovedChangeSetName } }
+
+  DeleteStackPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: !Sub ${AppStackName}-delete-stack
+      Users: !If [DeleteAllowed, [!Ref DeveloperUserName], !Ref 'AWS::NoValue']
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: cloudformation:DeleteStack
+            Resource: !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${AppStackName}/*
+            Condition: { StringEquals: { 'cloudformation:RoleArn': !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${AppStackName}-cfn-exec' } }
+
+Outputs:
+  ArtifactBucketName:
+    Value: !Ref ArtifactBucket
+  CloudFormationExecutionRoleArn:
+    Value: !GetAtt CloudFormationExecutionRole.Arn
+  LambdaRoleBoundaryArn:
+    Value: !Ref LambdaRoleBoundary

@@ -14,7 +14,7 @@ export const OPS_TABLE = 'monlume-test-ops';
 
 export function dynamoClient(): DynamoDBDocumentClient {
   return DynamoDBDocumentClient.from(
-    new DynamoDBClient({ region: 'ap-south-1', ...(DDB_ENDPOINT ? { endpoint: DDB_ENDPOINT } : {}), credentials: { accessKeyId: 'test', secretAccessKey: 'test' } }),
+    new DynamoDBClient({ region: 'us-east-1', ...(DDB_ENDPOINT ? { endpoint: DDB_ENDPOINT } : {}), credentials: { accessKeyId: 'test', secretAccessKey: 'test' } }),
     { marshallOptions: { removeUndefinedValues: true } },
   );
 }

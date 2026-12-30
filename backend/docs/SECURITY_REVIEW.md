@@ -63,6 +63,10 @@ Status labels: **Verified locally**, **Awaiting AWS**, **Partial**, **Not implem
 
 The SSM parameter holds one key. To rotate: create the new version, redeploy or wait for Lambda cold starts, accept that outstanding cursors fail with 400 `INVALID_CURSOR`. Clients treat that as a resync (documented in `IOS_INTEGRATION.md`). Rotate on suspected exposure and at least yearly. Dual-key verification is not implemented.
 
+## Deployment pipeline (Milestone E2)
+
+The execution role cannot change itself, the boundary or the deployer policies, cannot remove or swap the boundary, and manages only two exact role ARNs. Change sets require the exact reviewed ARN and digest. Status: **Verified locally** (policy evaluator tests); AWS behaviour **Awaiting AWS**. See `DEPLOYMENT.md` sections 4, 9 and 11.
+
 ## Open findings
 
 | # | Severity | Finding | Status |

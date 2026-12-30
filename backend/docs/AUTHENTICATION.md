@@ -5,9 +5,11 @@ Status labels used across the docs: **Verified locally** (code and tests, no AWS
 ## Design
 
 - Identity provider: Amazon Cognito user pool. The backend never issues, signs or stores tokens and has no password handling.
-- Flow: OAuth 2.0 authorization code with PKCE (S256) through the Cognito hosted UI, from a public client with no secret (`ASWebAuthenticationSession`). Callback `monlume://auth/callback` (provisional). No implicit flow, no password or SRP flow on the client (`ExplicitAuthFlows` is refresh only).
+- Flow: OAuth 2.0 authorization code with PKCE (S256) through the Cognito hosted UI, from a public client with no secret (`ASWebAuthenticationSession`). Callback `monlume://auth/callback` (provisional). No implicit flow, no password or SRP flow on the client (`ExplicitAuthFlows` is empty: Cognito documents refresh token rotation as incompatible with `ALLOW_REFRESH_TOKEN_AUTH`; refresh uses the OAuth token endpoint).
 - The app sends the **access** token as `Authorization: Bearer`. ID tokens are rejected.
 - Google and Apple federation are deferred.
+- Sign-up is invite-only in dev (`AllowAdminCreateUserOnly`); test users are created by the owner.
+- Requested scopes: `openid` plus the `monlume/*` scopes.
 
 ## Two checks on every request
 
@@ -37,7 +39,7 @@ Full per-route list: `AUTHORIZATION_MATRIX.md` (generated). Gateway scope matchi
 | --- | --- | --- |
 | Access | 10 minutes | `template.yaml` (Cognito minimum is 5) |
 | ID | 10 minutes | Not used by the API |
-| Refresh | 30 days, rotated on use (10 second retry grace) | `RefreshTokenRotation` enabled; revocation enabled |
+| Refresh | 30 days, rotated on use (10 second retry grace) | `RefreshTokenRotation` enabled (needs the Essentials tier); revocation enabled |
 
 ## Recent authentication (step-up)
 

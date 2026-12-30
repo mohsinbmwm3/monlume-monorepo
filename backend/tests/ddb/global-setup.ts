@@ -7,7 +7,7 @@ const attrs = [{ AttributeName: 'PK', AttributeType: 'S' as const }, { Attribute
 /** Creates the two tables exactly as template.yaml defines them (keys, GSI, TTL). Runs once per test run. */
 export default async function setup() {
   if (!endpoint) return;
-  const c = new DynamoDBClient({ region: 'ap-south-1', endpoint, credentials: { accessKeyId: 'test', secretAccessKey: 'test' } });
+  const c = new DynamoDBClient({ region: 'us-east-1', endpoint, credentials: { accessKeyId: 'test', secretAccessKey: 'test' } });
   for (const name of ['monlume-test-data', 'monlume-test-ops']) await c.send(new DeleteTableCommand({ TableName: name })).catch(() => undefined);
   await c.send(new CreateTableCommand({
     TableName: 'monlume-test-data', BillingMode: 'PAY_PER_REQUEST', KeySchema: keySchema,

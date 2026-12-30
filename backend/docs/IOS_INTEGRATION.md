@@ -42,7 +42,7 @@ See `AUTHENTICATION.md`. Summary for the client:
 
 1. `ASWebAuthenticationSession` to the Cognito hosted UI, authorization code with PKCE S256, random `state` and `nonce`, exact callback `monlume://auth/callback`. Request `monlume/read monlume/write`.
 2. Send the access token only. Keep the refresh token in Keychain (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`), the access token in memory.
-3. Refresh about 60 seconds before the 10 minute expiry. **Refresh tokens rotate**: write the new refresh token to Keychain before using the new access token, and never reuse the old one (a 10 second retry grace exists for lost responses).
+3. Refresh about 60 seconds before the 10 minute expiry, using the Cognito OAuth token endpoint (`grant_type=refresh_token`); the password and `REFRESH_TOKEN_AUTH` API flows are not enabled. Request `openid monlume/read monlume/write`. **Refresh tokens rotate**: write the new refresh token to Keychain before using the new access token, and never reuse the old one (a 10 second retry grace exists for lost responses).
 4. On 401: refresh once, retry once. If refresh fails, sign out locally and keep local data.
 5. On 403 `REAUTH_REQUIRED` (or before export, deletion, cloud wipe): run a step-up sign-in that forces a fresh login and, for export or deletion, requests `monlume/export` or `monlume/account-delete`. Use that session for one call, then discard and revoke it.
 6. Separate local stores and outboxes per user id from `/v1/me`.

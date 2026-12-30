@@ -31,7 +31,7 @@ info:
 servers:
   - url: http://127.0.0.1:8787
     description: Local mock server (`npm run local`). Synthetic identity via `x-local-identity` header. Local only.
-  - url: https://{apiId}.execute-api.ap-south-1.amazonaws.com
+  - url: https://{apiId}.execute-api.us-east-1.amazonaws.com
     description: Dev stack (placeholder; not deployed, awaiting owner approval)
     variables:
       apiId:
@@ -605,8 +605,8 @@ components:
         ID token.
       flows:
         authorizationCode:
-          authorizationUrl: https://REPLACE.auth.ap-south-1.amazoncognito.com/oauth2/authorize
-          tokenUrl: https://REPLACE.auth.ap-south-1.amazoncognito.com/oauth2/token
+          authorizationUrl: https://REPLACE.auth.us-east-1.amazoncognito.com/oauth2/authorize
+          tokenUrl: https://REPLACE.auth.us-east-1.amazoncognito.com/oauth2/token
           scopes:
             monlume/read: Read own data
             monlume/write: Write own data and manage sync

@@ -1,9 +1,13 @@
 # Copy to samconfig.toml (git-ignored). Do NOT deploy without owner approval (see docs/DEPLOYMENT.md).
+# Reference only. The supported path is scripts/aws/changeset.sh (identity guard, verification gate, version-pinned artifacts,
+# exact-ARN approval). Do not run `sam deploy` directly: it would skip those controls.
 version = 0.1
 [dev.deploy.parameters]
 stack_name = "monlume-dev"
-region = "ap-south-1"
-resolve_s3 = true
-capabilities = "CAPABILITY_IAM"
+region = "us-east-1"
+s3_bucket = "REPLACE-with-bootstrap-output-ArtifactBucketName"
+s3_prefix = "monlume-dev"
+role_arn = "REPLACE-with-bootstrap-output-CloudFormationExecutionRoleArn"
+capabilities = "CAPABILITY_NAMED_IAM CAPABILITY_AUTO_EXPAND"
 confirm_changeset = true
-parameter_overrides = "Stage=dev CallbackUrls=monlume://auth/callback LogoutUrls=monlume://auth/logout"
+parameter_overrides = "Stage=dev CallbackUrls=monlume://auth/callback LogoutUrls=monlume://auth/logout MonthlyBudget=10 BudgetCurrency=USD AlertEmail=REPLACE RoleBoundaryArn=REPLACE-with-bootstrap-output-LambdaRoleBoundaryArn"

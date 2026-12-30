@@ -1,0 +1,331 @@
+{
+  "source": "https://schema.cloudformation.us-east-1.amazonaws.com/<type>.json (handlers.*.permissions and tagging.permissions; the list handler is not used by stack operations)",
+  "retrieved": "2026-12-31",
+  "region": "us-east-1",
+  "types": {
+    "AWS::ApiGatewayV2::Api": {
+      "handlers": {
+        "create": ["apigateway:POST", "apigateway:PUT", "s3:getObject"],
+        "read": ["apigateway:GET", "s3:getObject"],
+        "update": ["apigateway:PATCH", "apigateway:GET", "apigateway:PUT", "apigateway:POST", "apigateway:DELETE", "s3:getObject"],
+        "delete": ["apigateway:GET", "apigateway:DELETE", "s3:getObject"],
+        "tagging": ["apigateway:GET", "apigateway:PUT", "apigateway:PATCH", "apigateway:DELETE"]
+      },
+      "notGranted": []
+    },
+    "AWS::ApiGatewayV2::Stage": {
+      "handlers": {
+        "create": ["apigateway:POST", "apigateway:TagResource"],
+        "read": ["apigateway:GET"],
+        "update": ["apigateway:PATCH", "apigateway:POST", "apigateway:DELETE", "apigateway:TagResource", "apigateway:UntagResource"],
+        "delete": ["apigateway:DELETE"],
+        "tagging": ["apigateway:POST", "apigateway:TagResource", "apigateway:UntagResource"]
+      },
+      "notGranted": []
+    },
+    "AWS::Budgets::Budget": {
+      "handlers": {
+        "create": ["budgets:ModifyBudget", "budgets:TagResource", "budgets:ViewBudget", "billing:GetBillingViewData", "budgets:ListTagsForResource"],
+        "read": ["budgets:ViewBudget", "billing:GetBillingViewData", "budgets:ListTagsForResource"],
+        "update": ["budgets:ModifyBudget", "budgets:TagResource", "budgets:UntagResource", "budgets:ListTagsForResource", "budgets:ViewBudget", "billing:GetBillingViewData"],
+        "delete": ["budgets:ModifyBudget"],
+        "tagging": ["budgets:TagResource", "budgets:UntagResource", "budgets:ListTagsForResource"]
+      },
+      "notGranted": []
+    },
+    "AWS::CloudWatch::Alarm": {
+      "handlers": {
+        "create": ["cloudwatch:PutMetricAlarm", "cloudwatch:DescribeAlarms", "cloudwatch:TagResource", "cloudwatch:ListTagsForResource"],
+        "read": ["cloudwatch:DescribeAlarms", "cloudwatch:ListTagsForResource"],
+        "update": ["cloudwatch:PutMetricAlarm", "cloudwatch:DescribeAlarms", "cloudwatch:TagResource", "cloudwatch:UntagResource", "cloudwatch:ListTagsForResource"],
+        "delete": ["cloudwatch:DeleteAlarms", "cloudwatch:DescribeAlarms"],
+        "tagging": ["cloudwatch:TagResource", "cloudwatch:UntagResource", "cloudwatch:ListTagsForResource"]
+      },
+      "notGranted": []
+    },
+    "AWS::Cognito::UserPool": {
+      "handlers": {
+        "create": ["cognito-idp:CreateUserPool", "iam:PassRole", "cognito-idp:SetUserPoolMfaConfig", "cognito-idp:DescribeUserPool", "kms:GenerateDataKey", "iam:CreateServiceLinkedRole", "cognito-idp:TagResource", "kms:CreateGrant", "kms:Decrypt", "kms:DescribeKey", "kms:Encrypt", "kms:GenerateDataKeyWithoutPlaintext", "kms:ReEncryptFrom", "kms:ReEncryptTo"],
+        "read": ["cognito-idp:DescribeUserPool", "cognito-idp:GetUserPoolMfaConfig", "kms:Decrypt", "kms:DescribeKey"],
+        "update": ["cognito-idp:UpdateUserPool", "cognito-idp:ListTagsForResource", "cognito-idp:UntagResource", "cognito-idp:TagResource", "cognito-idp:SetUserPoolMfaConfig", "cognito-idp:AddCustomAttributes", "cognito-idp:DescribeUserPool", "cognito-idp:GetUserPoolMfaConfig", "iam:PassRole", "kms:GenerateDataKey", "kms:CreateGrant", "kms:Decrypt", "kms:DescribeKey", "kms:Encrypt", "kms:GenerateDataKeyWithoutPlaintext", "kms:ReEncryptFrom", "kms:ReEncryptTo"],
+        "delete": ["cognito-idp:DeleteUserPool"],
+        "tagging": ["cognito-idp:ListTagsForResource", "cognito-idp:UntagResource", "cognito-idp:TagResource"]
+      },
+      "notGranted": [
+        {
+          "actions": ["iam:PassRole", "iam:CreateServiceLinkedRole"],
+          "reason": "no SMS role or SES sender",
+          "absent": ["SmsConfiguration", "EmailConfiguration"]
+        },
+        {
+          "actions": ["kms:GenerateDataKey", "kms:CreateGrant", "kms:Decrypt", "kms:DescribeKey", "kms:Encrypt", "kms:GenerateDataKeyWithoutPlaintext", "kms:ReEncryptFrom", "kms:ReEncryptTo"],
+          "reason": "no customer managed key",
+          "absent": ["KeyConfiguration", "LambdaConfig"]
+        },
+        {
+          "actions": ["cognito-idp:AddCustomAttributes"],
+          "reason": "no custom attributes",
+          "absent": ["Schema"]
+        }
+      ]
+    },
+    "AWS::Cognito::UserPoolClient": {
+      "handlers": {
+        "create": ["cognito-idp:CreateUserPoolClient", "iam:PassRole", "iam:PutRolePolicy", "iam:CreateServiceLinkedRole", "secretsmanager:CreateSecret", "secretsmanager:RotateSecret", "secretsmanager:DescribeSecret", "secretsmanager:ReplicateSecretToRegions", "secretsmanager:DeleteSecret"],
+        "read": ["cognito-idp:DescribeUserPoolClient", "cognito-idp:ListUserPoolClientSecrets"],
+        "update": ["cognito-idp:UpdateUserPoolClient", "iam:PassRole", "iam:PutRolePolicy", "iam:CreateServiceLinkedRole", "secretsmanager:PutSecretValue", "secretsmanager:RemoveRegionsFromReplication", "secretsmanager:CreateSecret", "secretsmanager:RotateSecret", "secretsmanager:DescribeSecret", "secretsmanager:ReplicateSecretToRegions", "secretsmanager:DeleteSecret"],
+        "delete": ["cognito-idp:DeleteUserPoolClient", "iam:PutRolePolicy", "iam:DeleteRolePolicy", "secretsmanager:DescribeSecret", "secretsmanager:RemoveRegionsFromReplication", "secretsmanager:DeleteSecret"],
+        "tagging": []
+      },
+      "notGranted": [
+        {
+          "actions": ["iam:PassRole", "iam:PutRolePolicy", "iam:DeleteRolePolicy", "iam:CreateServiceLinkedRole"],
+          "reason": "no Pinpoint analytics",
+          "absent": ["AnalyticsConfiguration"]
+        },
+        {
+          "actions": ["secretsmanager:CreateSecret", "secretsmanager:RotateSecret", "secretsmanager:DescribeSecret", "secretsmanager:ReplicateSecretToRegions", "secretsmanager:DeleteSecret", "secretsmanager:PutSecretValue", "secretsmanager:RemoveRegionsFromReplication"],
+          "reason": "public client without a secret",
+          "absent": ["PublishSecretsInAWSSecretsManager"]
+        }
+      ]
+    },
+    "AWS::Cognito::UserPoolDomain": {
+      "handlers": {
+        "create": ["cognito-idp:CreateUserPoolDomain", "cognito-idp:DescribeUserPoolDomain", "cloudfront:updateDistribution", "kms:CreateGrant", "kms:Decrypt", "kms:DescribeKey", "kms:Encrypt", "kms:GenerateDataKeyWithoutPlaintext", "kms:ReEncryptFrom", "kms:ReEncryptTo"],
+        "read": ["cognito-idp:DescribeUserPoolDomain", "kms:CreateGrant", "kms:Decrypt", "kms:DescribeKey", "kms:Encrypt", "kms:GenerateDataKeyWithoutPlaintext", "kms:ReEncryptFrom", "kms:ReEncryptTo"],
+        "update": ["cognito-idp:UpdateUserPoolDomain", "cognito-idp:DescribeUserPoolDomain", "cloudfront:updateDistribution", "kms:CreateGrant", "kms:Decrypt", "kms:DescribeKey", "kms:Encrypt", "kms:GenerateDataKeyWithoutPlaintext", "kms:ReEncryptFrom", "kms:ReEncryptTo"],
+        "delete": ["cognito-idp:DeleteUserPoolDomain", "cognito-idp:DescribeUserPoolDomain", "kms:CreateGrant", "kms:Decrypt", "kms:DescribeKey", "kms:Encrypt", "kms:GenerateDataKeyWithoutPlaintext", "kms:ReEncryptFrom", "kms:ReEncryptTo"],
+        "tagging": []
+      },
+      "notGranted": [
+        {
+          "actions": ["cloudfront:updateDistribution", "kms:CreateGrant", "kms:Decrypt", "kms:DescribeKey", "kms:Encrypt", "kms:GenerateDataKeyWithoutPlaintext", "kms:ReEncryptFrom", "kms:ReEncryptTo"],
+          "reason": "prefix domain, not a custom domain",
+          "absent": ["CustomDomainConfig", "Routing"]
+        }
+      ]
+    },
+    "AWS::Cognito::UserPoolResourceServer": {
+      "handlers": {
+        "create": ["cognito-idp:CreateResourceServer", "cognito-idp:DescribeResourceServer"],
+        "read": ["cognito-idp:DescribeResourceServer"],
+        "update": ["cognito-idp:UpdateResourceServer"],
+        "delete": ["cognito-idp:DeleteResourceServer"],
+        "tagging": []
+      },
+      "notGranted": []
+    },
+    "AWS::DynamoDB::Table": {
+      "handlers": {
+        "create": ["dynamodb:CreateTable", "dynamodb:DescribeImport", "dynamodb:DescribeTable", "dynamodb:DescribeTimeToLive", "dynamodb:UpdateTimeToLive", "dynamodb:UpdateContributorInsights", "dynamodb:UpdateContinuousBackups", "dynamodb:DescribeContinuousBackups", "dynamodb:DescribeContributorInsights", "dynamodb:EnableKinesisStreamingDestination", "dynamodb:DisableKinesisStreamingDestination", "dynamodb:DescribeKinesisStreamingDestination", "dynamodb:ImportTable", "dynamodb:ListTagsOfResource", "dynamodb:TagResource", "dynamodb:UpdateTable", "dynamodb:GetResourcePolicy", "dynamodb:PutResourcePolicy", "dynamodb:CreateTableReplica", "dynamodb:Scan", "dynamodb:Query", "dynamodb:UpdateItem", "dynamodb:PutItem", "dynamodb:GetItem", "dynamodb:DeleteItem", "dynamodb:BatchWriteItem", "dynamodb:AssociateTableReplica", "kinesis:DescribeStream", "kinesis:PutRecords", "iam:CreateServiceLinkedRole", "kms:CreateGrant", "kms:Decrypt", "kms:DescribeKey", "kms:ListAliases", "kms:Encrypt", "kms:RevokeGrant", "logs:CreateLogGroup", "logs:CreateLogStream", "logs:DescribeLogGroups", "logs:DescribeLogStreams", "logs:PutLogEvents", "logs:PutRetentionPolicy", "s3:GetObject", "s3:GetObjectMetadata", "s3:ListBucket"],
+        "read": ["dynamodb:DescribeTable", "dynamodb:DescribeContinuousBackups", "dynamodb:DescribeContributorInsights", "dynamodb:DescribeKinesisStreamingDestination", "dynamodb:ListTagsOfResource", "dynamodb:GetResourcePolicy", "dynamodb:DescribeTimeToLive"],
+        "update": ["dynamodb:UpdateTable", "dynamodb:DescribeTable", "dynamodb:DescribeTimeToLive", "dynamodb:UpdateTimeToLive", "dynamodb:UpdateContinuousBackups", "dynamodb:UpdateContributorInsights", "dynamodb:UpdateKinesisStreamingDestination", "dynamodb:DescribeContinuousBackups", "dynamodb:DescribeKinesisStreamingDestination", "dynamodb:ListTagsOfResource", "dynamodb:TagResource", "dynamodb:UntagResource", "dynamodb:DescribeContributorInsights", "dynamodb:EnableKinesisStreamingDestination", "dynamodb:DisableKinesisStreamingDestination", "dynamodb:GetResourcePolicy", "dynamodb:PutResourcePolicy", "dynamodb:DeleteResourcePolicy", "dynamodb:CreateTable", "dynamodb:CreateTableReplica", "dynamodb:Scan", "dynamodb:Query", "dynamodb:UpdateItem", "dynamodb:PutItem", "dynamodb:GetItem", "dynamodb:DeleteItem", "dynamodb:BatchWriteItem", "dynamodb:AssociateTableReplica", "kinesis:DescribeStream", "kinesis:PutRecords", "iam:CreateServiceLinkedRole", "kms:CreateGrant", "kms:DescribeKey", "kms:ListAliases", "kms:RevokeGrant"],
+        "delete": ["dynamodb:DeleteTable", "dynamodb:DescribeTable"],
+        "tagging": ["dynamodb:TagResource", "dynamodb:UntagResource", "dynamodb:ListTagsOfResource"]
+      },
+      "notGranted": [
+        {
+          "actions": ["dynamodb:DescribeImport", "dynamodb:ImportTable", "logs:CreateLogGroup", "logs:PutRetentionPolicy", "logs:CreateLogStream", "logs:DescribeLogStreams", "logs:PutLogEvents", "s3:GetObjectMetadata", "s3:ListBucket"],
+          "reason": "table import is not used",
+          "absent": ["ImportSourceSpecification"]
+        },
+        {
+          "actions": ["dynamodb:UpdateContributorInsights"],
+          "reason": "Contributor Insights is not used",
+          "absent": ["ContributorInsightsSpecification"]
+        },
+        {
+          "actions": ["dynamodb:EnableKinesisStreamingDestination", "dynamodb:DisableKinesisStreamingDestination", "dynamodb:UpdateKinesisStreamingDestination", "kinesis:DescribeStream", "kinesis:PutRecords"],
+          "reason": "Kinesis streaming is not used",
+          "absent": ["KinesisStreamSpecification"]
+        },
+        {
+          "actions": ["dynamodb:PutResourcePolicy", "dynamodb:DeleteResourcePolicy"],
+          "reason": "no table resource policy",
+          "absent": ["ResourcePolicy"]
+        },
+        {
+          "actions": ["dynamodb:CreateTableReplica", "dynamodb:AssociateTableReplica", "dynamodb:Scan", "dynamodb:Query", "dynamodb:UpdateItem", "dynamodb:PutItem", "dynamodb:GetItem", "dynamodb:DeleteItem", "dynamodb:BatchWriteItem", "iam:CreateServiceLinkedRole"],
+          "reason": "no global table replicas; item access is deliberately not given to the deployment role",
+          "absent": ["Replicas"]
+        },
+        {
+          "actions": ["kms:CreateGrant", "kms:Decrypt", "kms:DescribeKey", "kms:ListAliases", "kms:Encrypt", "kms:RevokeGrant"],
+          "reason": "AWS managed key aws/dynamodb: its key policy authorizes use through DynamoDB; no customer key is configured",
+          "absent": ["SSESpecification.KMSMasterKeyId"]
+        }
+      ]
+    },
+    "AWS::Events::Rule": {
+      "handlers": {
+        "create": ["iam:PassRole", "events:DescribeRule", "events:PutRule", "events:PutTargets", "events:TagResource"],
+        "read": ["iam:PassRole", "events:DescribeRule", "events:ListTargetsByRule", "events:ListTagsForResource"],
+        "update": ["iam:PassRole", "events:DescribeRule", "events:PutRule", "events:RemoveTargets", "events:PutTargets", "events:UntagResource", "events:TagResource"],
+        "delete": ["iam:PassRole", "events:DescribeRule", "events:DeleteRule", "events:RemoveTargets", "events:ListTargetsByRule"],
+        "tagging": ["events:UntagResource", "events:TagResource", "events:ListTagsForResource"]
+      },
+      "notGranted": [
+        {
+          "actions": ["iam:PassRole"],
+          "reason": "the Lambda target uses a resource policy, not a role",
+          "absent": ["RoleArn"]
+        }
+      ]
+    },
+    "AWS::IAM::Role": {
+      "handlers": {
+        "create": ["iam:CreateRole", "iam:PutRolePolicy", "iam:AttachRolePolicy", "iam:GetRolePolicy", "iam:TagRole", "iam:UntagRole", "iam:GetRole"],
+        "read": ["iam:GetRole", "iam:ListAttachedRolePolicies", "iam:ListRolePolicies", "iam:GetRolePolicy"],
+        "update": ["iam:UpdateRole", "iam:UpdateRoleDescription", "iam:UpdateAssumeRolePolicy", "iam:DetachRolePolicy", "iam:AttachRolePolicy", "iam:DeleteRolePermissionsBoundary", "iam:PutRolePermissionsBoundary", "iam:DeleteRolePolicy", "iam:PutRolePolicy", "iam:TagRole", "iam:UntagRole"],
+        "delete": ["iam:DeleteRole", "iam:DetachRolePolicy", "iam:DeleteRolePolicy", "iam:GetRole", "iam:ListAttachedRolePolicies", "iam:ListRolePolicies", "iam:TagRole", "iam:UntagRole"],
+        "tagging": ["iam:TagRole", "iam:UntagRole", "iam:ListRoleTags"]
+      },
+      "notGranted": [
+        {
+          "actions": ["iam:AttachRolePolicy", "iam:DetachRolePolicy"],
+          "reason": "no managed policies; attachment is explicitly denied",
+          "absent": ["ManagedPolicyArns"]
+        },
+        {
+          "actions": ["iam:UpdateAssumeRolePolicy", "iam:DeleteRolePermissionsBoundary"],
+          "reason": "trust policy changes and boundary removal are explicitly denied; such an update must fail",
+          "absent": []
+        }
+      ]
+    },
+    "AWS::Lambda::Function": {
+      "handlers": {
+        "create": ["lambda:CreateFunction", "lambda:GetFunction", "lambda:PutFunctionConcurrency", "iam:PassRole", "s3:GetObject", "s3:GetObjectVersion", "ec2:DescribeSecurityGroups", "ec2:DescribeSubnets", "ec2:DescribeVpcs", "elasticfilesystem:DescribeMountTargets", "s3files:ListMountTargets", "kms:CreateGrant", "kms:Decrypt", "kms:DescribeKey", "kms:Encrypt", "kms:GenerateDataKey", "lambda:GetCodeSigningConfig", "lambda:GetFunctionCodeSigningConfig", "lambda:GetLayerVersion", "lambda:GetRuntimeManagementConfig", "lambda:PutRuntimeManagementConfig", "lambda:TagResource", "lambda:PutFunctionRecursionConfig", "lambda:GetFunctionRecursionConfig", "lambda:PutFunctionScalingConfig", "lambda:PassCapacityProvider", "lambda:AssociateRuntimeAlias", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"],
+        "read": ["lambda:GetFunction", "kms:Decrypt", "lambda:GetFunctionCodeSigningConfig", "lambda:GetFunctionRecursionConfig", "lambda:GetRuntimeManagementConfig", "lambda:GetFunctionScalingConfig"],
+        "update": ["lambda:DeleteFunctionConcurrency", "lambda:GetFunction", "lambda:PutFunctionConcurrency", "lambda:TagResource", "lambda:UntagResource", "lambda:UpdateFunctionConfiguration", "lambda:UpdateFunctionCode", "iam:PassRole", "s3:GetObject", "s3:GetObjectVersion", "ec2:DescribeSecurityGroups", "ec2:DescribeSubnets", "ec2:DescribeVpcs", "elasticfilesystem:DescribeMountTargets", "s3files:ListMountTargets", "kms:CreateGrant", "kms:Decrypt", "kms:DescribeKey", "kms:GenerateDataKey", "lambda:GetRuntimeManagementConfig", "lambda:PutRuntimeManagementConfig", "lambda:PutFunctionCodeSigningConfig", "lambda:DeleteFunctionCodeSigningConfig", "lambda:GetCodeSigningConfig", "lambda:GetFunctionCodeSigningConfig", "lambda:PutFunctionRecursionConfig", "lambda:GetFunctionRecursionConfig", "lambda:PutFunctionScalingConfig", "lambda:PublishVersion", "lambda:PassCapacityProvider", "lambda:AssociateRuntimeAlias", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"],
+        "delete": ["lambda:DeleteFunction", "lambda:GetFunction", "ec2:DescribeNetworkInterfaces"],
+        "tagging": ["lambda:ListTags", "lambda:TagResource", "lambda:UntagResource"]
+      },
+      "notGranted": [
+        {
+          "actions": ["ec2:DescribeSecurityGroups", "ec2:DescribeSubnets", "ec2:DescribeVpcs", "ec2:DescribeNetworkInterfaces"],
+          "reason": "no VPC",
+          "absent": ["VpcConfig"]
+        },
+        {
+          "actions": ["elasticfilesystem:DescribeMountTargets", "s3files:ListMountTargets"],
+          "reason": "no file system",
+          "absent": ["FileSystemConfigs"]
+        },
+        {
+          "actions": ["kms:CreateGrant", "kms:Decrypt", "kms:DescribeKey", "kms:Encrypt", "kms:GenerateDataKey"],
+          "reason": "no customer managed key; default Lambda encryption",
+          "absent": ["KmsKeyArn"]
+        },
+        {
+          "actions": ["lambda:GetCodeSigningConfig", "lambda:PutFunctionCodeSigningConfig", "lambda:DeleteFunctionCodeSigningConfig"],
+          "reason": "no code signing",
+          "absent": ["CodeSigningConfigArn"]
+        },
+        {
+          "actions": ["lambda:GetLayerVersion"],
+          "reason": "no layers",
+          "absent": ["Layers"]
+        },
+        {
+          "actions": ["lambda:PutRuntimeManagementConfig"],
+          "reason": "runtime updates stay on the default",
+          "absent": ["RuntimeManagementConfig"]
+        },
+        {
+          "actions": ["lambda:PutFunctionRecursionConfig"],
+          "reason": "recursion detection stays on the default",
+          "absent": ["RecursiveLoop"]
+        },
+        {
+          "actions": ["lambda:PutFunctionScalingConfig", "lambda:PassCapacityProvider", "lambda:AssociateRuntimeAlias"],
+          "reason": "no managed instances or custom runtime",
+          "absent": ["CapacityProviderConfig", "FunctionScalingConfig", "RuntimeConfig"]
+        },
+        {
+          "actions": ["lambda:PublishVersion"],
+          "reason": "no published versions",
+          "absent": ["AutoPublishAlias", "PublishToLatestPublished"]
+        },
+        {
+          "actions": ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"],
+          "reason": "zip package, not a container image",
+          "absent": ["ImageUri", "PackageType"]
+        }
+      ]
+    },
+    "AWS::Lambda::Permission": {
+      "handlers": {
+        "create": ["lambda:AddPermission"],
+        "read": ["lambda:GetPolicy"],
+        "update": [],
+        "delete": ["lambda:RemovePermission"],
+        "tagging": []
+      },
+      "notGranted": []
+    },
+    "AWS::Logs::LogGroup": {
+      "handlers": {
+        "create": ["logs:DescribeLogGroups", "logs:CreateLogGroup", "logs:PutRetentionPolicy", "logs:TagResource", "logs:GetDataProtectionPolicy", "logs:PutDataProtectionPolicy", "logs:CreateLogDelivery", "s3:REST.PUT.OBJECT", "firehose:TagDeliveryStream", "logs:PutResourcePolicy", "logs:DescribeResourcePolicies", "logs:PutIndexPolicy", "logs:DescribeIndexPolicies", "logs:PutBearerTokenAuthentication"],
+        "read": ["logs:DescribeLogGroups", "logs:ListTagsForResource", "logs:GetDataProtectionPolicy", "logs:DescribeIndexPolicies", "logs:DescribeResourcePolicies"],
+        "update": ["logs:DescribeLogGroups", "logs:AssociateKmsKey", "logs:DisassociateKmsKey", "logs:PutRetentionPolicy", "logs:DeleteRetentionPolicy", "logs:TagResource", "logs:UntagResource", "logs:ListTagsForResource", "logs:GetDataProtectionPolicy", "logs:PutDataProtectionPolicy", "logs:CreateLogDelivery", "s3:REST.PUT.OBJECT", "firehose:TagDeliveryStream", "logs:PutIndexPolicy", "logs:DeleteIndexPolicy", "logs:PutResourcePolicy", "logs:DescribeResourcePolicies", "logs:DeleteResourcePolicy", "logs:PutLogGroupDeletionProtection", "logs:PutBearerTokenAuthentication"],
+        "delete": ["logs:DescribeLogGroups", "logs:DeleteLogGroup", "logs:DeleteDataProtectionPolicy"],
+        "tagging": ["logs:TagResource", "logs:UntagResource", "logs:ListTagsForResource"]
+      },
+      "notGranted": [
+        {
+          "actions": ["logs:PutDataProtectionPolicy", "s3:REST.PUT.OBJECT", "firehose:TagDeliveryStream"],
+          "reason": "no data protection policy",
+          "absent": ["DataProtectionPolicy"]
+        },
+        {
+          "actions": ["logs:PutIndexPolicy", "logs:DeleteIndexPolicy"],
+          "reason": "no field indexes",
+          "absent": ["FieldIndexPolicies"]
+        },
+        {
+          "actions": ["logs:PutBearerTokenAuthentication"],
+          "reason": "no bearer token authentication",
+          "absent": ["BearerTokenAuthenticationEnabled"]
+        },
+        {
+          "actions": ["logs:PutLogGroupDeletionProtection"],
+          "reason": "no deletion protection",
+          "absent": ["DeletionProtectionEnabled"]
+        },
+        {
+          "actions": ["logs:AssociateKmsKey", "logs:DisassociateKmsKey"],
+          "reason": "no customer managed key",
+          "absent": ["KmsKeyId"]
+        },
+        {
+          "actions": ["logs:DeleteResourcePolicy"],
+          "reason": "no log group resource policy in the template",
+          "absent": ["ResourcePolicyDocument"]
+        }
+      ]
+    },
+    "AWS::SNS::Topic": {
+      "handlers": {
+        "create": ["sns:CreateTopic", "sns:TagResource", "sns:Subscribe", "sns:GetTopicAttributes", "sns:PutDataProtectionPolicy", "iam:GetRole", "iam:PassRole"],
+        "read": ["sns:GetTopicAttributes", "sns:ListTagsForResource", "sns:ListSubscriptionsByTopic", "sns:GetDataProtectionPolicy"],
+        "update": ["sns:SetTopicAttributes", "sns:TagResource", "sns:UntagResource", "sns:Subscribe", "sns:Unsubscribe", "sns:GetTopicAttributes", "sns:ListTagsForResource", "sns:ListSubscriptionsByTopic", "sns:GetDataProtectionPolicy", "sns:PutDataProtectionPolicy", "iam:GetRole", "iam:PassRole"],
+        "delete": ["sns:GetTopicAttributes", "sns:DeleteTopic"],
+        "tagging": ["sns:TagResource", "sns:UntagResource", "sns:ListTagsForResource"]
+      },
+      "notGranted": [
+        {
+          "actions": ["sns:PutDataProtectionPolicy"],
+          "reason": "no data protection policy",
+          "absent": ["DataProtectionPolicy"]
+        },
+        {
+          "actions": ["iam:GetRole", "iam:PassRole"],
+          "reason": "no delivery status logging role",
+          "absent": ["DeliveryStatusLogging"]
+        }
+      ]
+    }
+  }
+}
