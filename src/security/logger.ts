@@ -13,6 +13,15 @@ export interface LogEvent {
   changeCount?: number;
 }
 
+export interface JobLogEvent {
+  job: string;
+  due: number;
+  completed: number;
+  retried: number;
+  failedPermanently: number;
+}
+const JOB_ALLOWED: ReadonlySet<string> = new Set(['job', 'due', 'completed', 'retried', 'failedPermanently']);
+
 const ALLOWED: ReadonlySet<string> = new Set([
   'requestId', 'route', 'status', 'resultClass', 'durationMs', 'errorCode', 'mutationCount', 'changeCount',
 ]);
@@ -31,6 +40,12 @@ export function sanitizeLogEvent(event: LogEvent): Record<string, string | numbe
 
 export function createLogger(sink: LogSink) {
   return {
+    /** Background job counters only: no subjects, no error messages. */
+    job(event: JobLogEvent): void {
+      const out: Record<string, string | number> = {};
+      for (const [k, v] of Object.entries(event)) if (JOB_ALLOWED.has(k) && (typeof v === 'number' || typeof v === 'string')) out[k] = typeof v === 'string' ? v.slice(0, 40).replace(/[^A-Za-z0-9_.-]/g, '_') : v;
+      sink(JSON.stringify({ level: event.failedPermanently > 0 ? 'error' : 'info', msg: 'job', ...out }));
+    },
     request(event: LogEvent): void {
       sink(JSON.stringify({ level: 'info', msg: 'request', ...sanitizeLogEvent(event) }));
     },

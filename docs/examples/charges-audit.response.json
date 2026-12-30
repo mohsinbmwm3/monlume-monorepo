@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "cardId": "11111111-1111-4111-8111-111111111111",
+  "cardId": "card-aurora",
   "from": "2026-12-01",
   "to": "2026-12-31",
   "currency": "INR",
@@ -14,12 +14,12 @@
   "billedNotConfirmedPaidMinor": "84500",
   "references": {
     "charges": [
-      "44444444-4444-4444-8444-444444444441",
-      "44444444-4444-4444-8444-444444444442",
-      "44444444-4444-4444-8444-444444444443"
+      "ent-fee-1",
+      "ent-int-1",
+      "ent-tax-1"
     ],
     "reversals": [
-      "44444444-4444-4444-8444-444444444444"
+      "ent-rev-1"
     ],
     "unverifiedReversals": []
   },

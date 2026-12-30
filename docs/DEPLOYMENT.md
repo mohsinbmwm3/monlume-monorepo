@@ -5,10 +5,10 @@
 2. Temporary credentials (IAM Identity Center or short-lived role); no long-lived keys in files.
 3. Install SAM CLI; run `sam validate --lint` and `sam build` locally.
 4. Create SSM SecureString `/monlume/dev/cursor-signing-key` (base64 of 32 random bytes) manually.
-5. Decide: callback/logout URIs (e.g. `monlume://auth/callback`), alert email, budget amount.
+5. Provisional decisions: region `ap-south-1`, callback `monlume://auth/callback`, Cognito only (Google and Apple deferred), 90-day idempotency, 14-day logs, no customer-managed key. Still to decide: alert email, and whether AWS Budgets accepts INR here. The template parameters are `MonthlyBudget` (default 500) and `BudgetCurrency` (INR or USD); verify INR support before deploy and fall back to USD.
 
 ## Resource inventory (dev stack `monlume-dev`)
-Cognito user pool, resource server, public app client, hosted-UI domain; HTTP API + `$default` stage; 1 Lambda (arm64, 512 MiB, 15 s, reserved concurrency 5); 2 DynamoDB on-demand tables (data with PITR, ops with TTL); 2 CloudWatch log groups (14-day retention); 5 alarms; 1 SNS topic + email subscription; 1 Budgets budget. IAM role for the Lambda (least privilege, in template).
+Cognito user pool, resource server, public app client, hosted-UI domain; HTTP API + `$default` stage; 1 API Lambda (arm64, 512 MiB, 15 s, reserved concurrency 5); 1 purge Lambda (every 15 minutes via EventBridge schedule, reserved concurrency 1, 120 s); 2 DynamoDB on-demand tables (data with PITR and sparse index `gsi1`, ops with TTL); 3 CloudWatch log groups (14-day retention); 6 alarms (including purge failures); 1 SNS topic + email subscription; 1 Budgets budget. IAM role for the Lambda (least privilege, in template).
 
 ## Estimated cost (indicative, NOT verified with the AWS pricing calculator)
 At near-zero synthetic traffic expect roughly single-digit USD per month or less, dominated by small fixed items (CloudWatch alarms ~ $0.10 each, PITR and storage on near-empty tables, logs). Per-request services (HTTP API, Lambda, DynamoDB on-demand, Cognito within free tier) scale with use. Confirm with the pricing calculator before approving. Budget alerts are monitoring, not a cap.
@@ -25,4 +25,4 @@ At near-zero synthetic traffic expect roughly single-digit USD per month or less
 `sam deploy` previous template/version. Data table, user pool are `Retain`: a rollback or stack delete leaves data intact. To remove everything: delete stack, then (explicitly, separately) delete retained table/pool and SSM parameter.
 
 ## Questions for the owner
-1. AWS account/profile and region confirmation? 2. Budget amount and alert email? 3. Callback URI scheme? 4. Google/Apple sign-in in dev or Cognito-only first? 5. Accept 90-day idempotency horizon and 14-day log retention? 6. CMK now or later?
+Answered provisionally: region, budget threshold, callback, Cognito only, 90-day idempotency, 14-day logs, CMK later. Open: AWS account and profile, alert email, INR budget support, money wire format, end-to-end encryption. See DEPLOYMENT_READINESS.md.

@@ -14,9 +14,9 @@ const repo = new DynamoRepository(DynamoDBDocumentClient.from(new DynamoDBClient
 const SUB = 'test-alice-0001';
 
 const input = (over: Partial<CommitInput> = {}): CommitInput => ({
-  expectedVersion: 0, expectedRevision: 4, mutationId: 'm1', requestHash: 'h', now: '2026-12-30T12:00:00.000Z',
+  expectedVersion: 0, expectedRevision: 4, expectedEpoch: 1, mutationId: 'm1', requestHash: 'h', now: '2026-12-30T12:00:00.000Z',
   recordCountDelta: 1, maxRecords: 5000,
-  record: { kind: 'goal', recordId: 'r1', version: 1, deleted: false, data: { name: 'g' }, createdAt: 'c', updatedAt: 'u' },
+  record: { kind: 'goal', recordId: 'r1', version: 1, schemaVersion: 1, deleted: false, data: { name: 'g' }, createdAt: 'c', updatedAt: 'u' },
   ...over,
 });
 const cancelled = (codes: string[]) => Object.assign(new Error('cancelled'), { name: 'TransactionCanceledException', CancellationReasons: codes.map((Code) => ({ Code })) });
@@ -35,6 +35,8 @@ describe('DynamoRepository.commit', () => {
     expect(rec.Put.ConditionExpression).toBe('attribute_not_exists(PK)'); // create
     expect(meta.Update.Key).toEqual({ PK: `USER#${SUB}`, SK: 'META' });
     expect(meta.Update.ConditionExpression).toContain('revision = :er');
+    expect(meta.Update.ConditionExpression).toContain('epoch = :ee');
+    expect(meta.Update.ConditionExpression).toContain('syncState = :enabled');
     expect(meta.Update.ExpressionAttributeValues).toMatchObject({ ':er': 4, ':nr': 5, ':active': 'active' });
     expect(chg.Put.Item.SK).toBe('CHG#000000000005');
     expect(idem.Put.TableName).toBe('ops-t');
@@ -58,7 +60,7 @@ describe('DynamoRepository.commit', () => {
     await expect(repo.commit(SUB, input())).rejects.toBeInstanceOf(IdempotencyExistsError);
     ddb.on(TransactWriteCommand).rejects(cancelled(['ConditionalCheckFailed', 'None', 'None', 'None']));
     await expect(repo.commit(SUB, input())).rejects.toBeInstanceOf(VersionConflictError);
-    const meta = { Item: { PK: 'p', SK: 'META', status: 'active', revision: 9, recordCount: 1, minRetainedRevision: 0, createdAt: 'c', updatedAt: 'u' } };
+    const meta = { Item: { PK: 'p', SK: 'META', status: 'active', syncState: 'enabled', epoch: 1, revision: 9, recordCount: 1, minRetainedRevision: 0, createdAt: 'c', updatedAt: 'u' } };
     ddb.on(TransactWriteCommand).rejects(cancelled(['None', 'ConditionalCheckFailed', 'None', 'None']));
     ddb.on(GetCommand).resolves(meta);
     await expect(repo.commit(SUB, input())).rejects.toBeInstanceOf(ContentionError);
@@ -95,9 +97,12 @@ describe('DynamoRepository reads', () => {
     expect(ddb.commandCalls(QueryCommand)[1]!.args[0].input.ExclusiveStartKey).toEqual({ PK: 'x', SK: 'y' });
     expect(ddb.commandCalls(QueryCommand)[0]!.args[0].input.ExpressionAttributeValues).toEqual({ ':p': `USER#${SUB}`, ':r': 'REC#' });
   });
-  it('setStatus is conditional on the account existing (never creates one)', async () => {
+  it('scheduling deletion is conditional on an active account (never creates one) and indexes the job', async () => {
     ddb.on(UpdateCommand).resolves({});
-    await repo.setStatus(SUB, 'deletion_pending', 'now');
-    expect(ddb.commandCalls(UpdateCommand)[0]!.args[0].input.ConditionExpression).toBe('attribute_exists(PK)');
+    await repo.scheduleAccountDeletion(SUB, '2026-12-30T12:00:00.000Z');
+    const u = ddb.commandCalls(UpdateCommand)[0]!.args[0].input;
+    expect(u.ConditionExpression).toContain('attribute_exists(PK)');
+    expect(u.ConditionExpression).toContain('#s = :active');
+    expect(u.ExpressionAttributeValues).toMatchObject({ ':due': 'PURGE#DUE', ':sk': `2026-12-30T12:00:00.000Z#${SUB}` });
   });
 });

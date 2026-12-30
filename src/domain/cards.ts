@@ -6,13 +6,13 @@ export interface CardInfo {
   limitGroupId?: string | undefined;
 }
 
-export interface StatementInfo {
+export interface SnapshotInfo {
   recordId: string;
   cardId: string;
   currency: Currency;
   asOf: string;
-  statementDate: string;
-  creditLimitMinor: bigint;
+  statementDate?: string | undefined;
+  creditLimitMinor?: bigint | undefined;
   remainingBilledMinor?: bigint | undefined;
   postedUnbilledMinor?: bigint | undefined;
   futureEmiPrincipalMinor?: bigint | undefined;
@@ -35,22 +35,23 @@ export interface CardExposure {
   pendingMinor: bigint | null;
   creditLimitMinor: bigint | null;
   issuerStatedOutstandingMinor: bigint | null;
+  /**
+   * Issuer-stated outstanding minus our estimate (null unless both exist). Reported, never "fixed":
+   * issuers may include or exclude pending items and EMI principal differently.
+   */
+  issuerMinusEstimateMinor: bigint | null;
+  issuerReconciliation: 'matches' | 'differs' | 'unavailable';
   /** Estimated utilization from our own calculation. */
   estimatedUtilizationBps: bigint | null;
   /** Issuer-stated utilization, reported separately because semantics may differ. */
   issuerUtilizationBps: bigint | null;
 }
 
-/** Deterministic "latest": newest asOf, then statementDate, then recordId. */
-export function latestStatement(statements: readonly StatementInfo[]): StatementInfo | null {
-  let best: StatementInfo | null = null;
+/** Deterministic "latest": newest asOf, then recordId. */
+export function latestSnapshot(statements: readonly SnapshotInfo[]): SnapshotInfo | null {
+  let best: SnapshotInfo | null = null;
   for (const s of statements) {
-    if (
-      best === null ||
-      s.asOf > best.asOf ||
-      (s.asOf === best.asOf && s.statementDate > best.statementDate) ||
-      (s.asOf === best.asOf && s.statementDate === best.statementDate && s.recordId > best.recordId)
-    ) {
+    if (best === null || s.asOf > best.asOf || (s.asOf === best.asOf && s.recordId > best.recordId)) {
       best = s;
     }
   }
@@ -62,7 +63,7 @@ export function latestStatement(statements: readonly StatementInfo[]): Statement
  * Categories are assumed non-overlapping as defined by the statement snapshot contract;
  * pending amounts are excluded.
  */
-export function cardExposure(cardId: string, statement: StatementInfo | null): CardExposure {
+export function cardExposure(cardId: string, statement: SnapshotInfo | null): CardExposure {
   if (statement === null) {
     return {
       cardId,
@@ -74,6 +75,8 @@ export function cardExposure(cardId: string, statement: StatementInfo | null): C
       pendingMinor: null,
       creditLimitMinor: null,
       issuerStatedOutstandingMinor: null,
+      issuerMinusEstimateMinor: null,
+      issuerReconciliation: 'unavailable',
       estimatedUtilizationBps: null,
       issuerUtilizationBps: null,
     };
@@ -88,6 +91,7 @@ export function cardExposure(cardId: string, statement: StatementInfo | null): C
   const complete = missing.length === 0;
   const exposure = complete ? known : null;
   const issuer = statement.issuerStatedOutstandingMinor ?? null;
+  const limit = statement.creditLimitMinor;
   return {
     cardId,
     statementId: statement.recordId,
@@ -96,10 +100,12 @@ export function cardExposure(cardId: string, statement: StatementInfo | null): C
     complete,
     missingComponents: missing,
     pendingMinor: statement.pendingMinor ?? null,
-    creditLimitMinor: statement.creditLimitMinor,
+    creditLimitMinor: limit ?? null,
     issuerStatedOutstandingMinor: issuer,
-    estimatedUtilizationBps: exposure === null ? null : ratioBps(exposure, statement.creditLimitMinor),
-    issuerUtilizationBps: issuer === null ? null : ratioBps(issuer, statement.creditLimitMinor),
+    issuerMinusEstimateMinor: exposure !== null && issuer !== null ? issuer - exposure : null,
+    issuerReconciliation: exposure === null || issuer === null ? 'unavailable' : issuer === exposure ? 'matches' : 'differs',
+    estimatedUtilizationBps: exposure === null || limit === undefined ? null : ratioBps(exposure, limit),
+    issuerUtilizationBps: issuer === null || limit === undefined ? null : ratioBps(issuer, limit),
   };
 }
 
@@ -110,6 +116,8 @@ export interface LimitGroupSummary {
   creditLimitMinor: bigint | null;
   exposureMinor: bigint | null;
   complete: boolean;
+  /** Members in different currencies cannot share one limit or be summed; such a group is never totalled. */
+  mixedCurrency: boolean;
   estimatedUtilizationBps: bigint | null;
 }
 
@@ -117,7 +125,7 @@ export interface LimitGroupSummary {
 export function summarizeLimitGroups(
   cards: readonly CardInfo[],
   exposures: ReadonlyMap<string, CardExposure>,
-  statements: ReadonlyMap<string, StatementInfo | null>,
+  statements: ReadonlyMap<string, SnapshotInfo | null>,
 ): LimitGroupSummary[] {
   const groups = new Map<string, CardInfo[]>();
   for (const c of cards) {
@@ -128,10 +136,11 @@ export function summarizeLimitGroups(
   }
   const out: LimitGroupSummary[] = [];
   for (const [groupId, members] of [...groups].sort(([a], [b]) => (a < b ? -1 : 1))) {
-    const latest = latestStatement(
-      members.map((m) => statements.get(m.recordId)).filter((s): s is StatementInfo => !!s),
+    const latest = latestSnapshot(
+      members.map((m) => statements.get(m.recordId)).filter((s): s is SnapshotInfo => !!s),
     );
-    let complete = latest !== null;
+    const mixedCurrency = new Set(members.map((m) => m.currency)).size > 1;
+    let complete = latest !== null && !mixedCurrency;
     let total = 0n;
     for (const m of members) {
       const e = exposures.get(m.recordId);
@@ -145,6 +154,7 @@ export function summarizeLimitGroups(
       creditLimitMinor: limit,
       exposureMinor: complete ? total : null,
       complete,
+      mixedCurrency,
       estimatedUtilizationBps: complete && limit !== null ? ratioBps(total, limit) : null,
     });
   }

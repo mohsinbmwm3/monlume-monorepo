@@ -8,7 +8,7 @@ import {
   type StoredRecord,
 } from '../repositories/types.js';
 import { hashNormalized } from './canonical.js';
-import { RECORD_SCHEMAS, REFERENCES, mutationSchema, type RecordKind } from './schemas.js';
+import { IMMUTABLE_KINDS, RECORD_SCHEMAS, REFERENCES, SCHEMA_VERSION, mutationSchema, type RecordKind } from './schemas.js';
 
 export type MutationStatus = 'accepted' | 'duplicate' | 'conflict' | 'invalid';
 
@@ -35,6 +35,8 @@ export interface MutationResult {
 
 export interface EngineOptions {
   maxRecordsPerTenant: number;
+  /** `demo` provenance is fictional demo data and is rejected unless the stage is local. */
+  allowDemo?: boolean;
   now: () => Date;
   maxAttempts?: number;
 }
@@ -93,6 +95,10 @@ export async function applyMutation(
     return invalid(m.mutationId, 'DATA_NOT_ALLOWED', 'delete must not include data');
   }
 
+  if (data && opts.allowDemo !== true && containsDemo(data)) {
+    return invalid(m.mutationId, 'DEMO_DATA_REJECTED', 'Demo (fictional) data must never be uploaded');
+  }
+
   const requestHash = hashNormalized({ kind: m.kind, recordId: m.recordId, baseVersion: m.baseVersion, operation: m.operation, data });
   const priorResult = async (): Promise<MutationResult | null> => {
     const prior = await repo.getIdempotency(subject, m.mutationId);
@@ -111,6 +117,7 @@ export async function applyMutation(
 
     const meta = await repo.getMeta(subject);
     if (!meta || meta.status !== 'active') return invalid(m.mutationId, 'ACCOUNT_INACTIVE', 'Account is not active');
+    if (meta.syncState !== 'enabled') return invalid(m.mutationId, 'SYNC_NOT_ENABLED', 'Cloud sync is not enabled for this account');
     const existing = await repo.getRecord(subject, m.kind, m.recordId);
 
     const currentVersion = existing?.version ?? 0;
@@ -135,8 +142,11 @@ export async function applyMutation(
       };
     }
     if (m.operation === 'delete' && !existing) return invalid(m.mutationId, 'NOT_FOUND', 'Record does not exist');
+    if (m.operation === 'upsert' && existing && IMMUTABLE_KINDS.has(m.kind)) {
+      return invalid(m.mutationId, 'IMMUTABLE_RECORD', 'Source data is insert-only; add a correction record instead');
+    }
     if (m.operation === 'upsert' && data) {
-      const refError = await checkReferences(repo, subject, m.kind, data);
+      const refError = await checkReferences(repo, subject, m.kind, m.recordId, data);
       if (refError) return invalid(m.mutationId, refError.code, refError.message);
     }
 
@@ -145,10 +155,12 @@ export async function applyMutation(
       const result = await repo.commit(subject, {
         expectedVersion: currentVersion,
         expectedRevision: meta.revision,
+        expectedEpoch: meta.epoch,
         record: {
           kind: m.kind,
           recordId: m.recordId,
           version: currentVersion + 1,
+          schemaVersion: SCHEMA_VERSION,
           deleted: m.operation === 'delete',
           data: m.operation === 'delete' ? null : data,
           createdAt: existing?.createdAt ?? now,
@@ -171,27 +183,45 @@ export async function applyMutation(
   return { mutationId: m.mutationId, status: 'conflict', kind: m.kind, recordId: m.recordId, error: { code: 'CONTENTION', message: 'Concurrent writes; retry the same mutation' } };
 }
 
+/** True if any `provenance` field anywhere in the record (including statement lines) is `demo`. */
+function containsDemo(v: unknown): boolean {
+  if (Array.isArray(v)) return v.some(containsDemo);
+  if (v !== null && typeof v === 'object') {
+    return Object.entries(v as Record<string, unknown>).some(([k, x]) => (k === 'provenance' && x === 'demo') || containsDemo(x));
+  }
+  return false;
+}
+
 async function checkReferences(
   repo: Repository,
   subject: string,
   kind: RecordKind,
+  recordId: string,
   data: Record<string, unknown>,
 ): Promise<{ code: string; message: string } | null> {
-  const refs: { field: string; target: RecordKind }[] = [...REFERENCES[kind]];
-  if (kind === 'cardTransaction') refs.push({ field: 'linkedRecordId', target: 'cardTransaction' });
-  for (const { field, target } of refs) {
+  for (const { field, target } of REFERENCES[kind]) {
     const id = data[field];
     if (typeof id !== 'string') continue;
     // Tenant-scoped lookup: a record id owned by another tenant simply does not exist here.
     const ref = await repo.getRecord(subject, target, id);
     if (!ref || ref.deleted || ref.data === null) return { code: 'REFERENCE_NOT_FOUND', message: `${field} does not reference an existing ${target}` };
-    if (field !== 'linkedRecordId' && typeof ref.data.currency === 'string' && ref.data.currency !== data.currency) {
+    if (typeof ref.data.currency === 'string' && typeof data.currency === 'string' && ref.data.currency !== data.currency) {
       return { code: 'CURRENCY_MISMATCH', message: `currency must match the referenced ${target}` };
     }
+    if (field === 'linkedEntryId' && ref.data.cardId !== data.cardId) return { code: 'REFERENCE_NOT_FOUND', message: 'linkedEntryId belongs to a different card' };
+    if (field === 'linkedEntryId' && id === recordId) return { code: 'REFERENCE_NOT_FOUND', message: 'linkedEntryId cannot reference itself' };
+    if (kind === 'correction' && field === 'statementId') {
+      const lines = Array.isArray(ref.data.lines) ? (ref.data.lines as { id?: unknown }[]) : [];
+      if (!lines.some((l) => l.id === data.lineId)) return { code: 'REFERENCE_NOT_FOUND', message: 'lineId is not a line of the statement' };
+    }
   }
-  if (kind === 'cardTransaction' && typeof data.linkedRecordId === 'string') {
-    const linked = await repo.getRecord(subject, 'cardTransaction', data.linkedRecordId);
-    if (linked?.data && linked.data.cardId !== data.cardId) return { code: 'REFERENCE_NOT_FOUND', message: 'linkedRecordId belongs to a different card' };
+  if (kind === 'statement') {
+    // One statement per card and period end (insert-only source data). Checked, not transactional: a racing duplicate
+    // from another device is still detected downstream (cross-statement de-duplication and reconciliation).
+    const others = await repo.listRecordsOfKind(subject, 'statement');
+    if (others.some((o) => !o.deleted && o.recordId !== recordId && o.data?.cardId === data.cardId && o.data?.periodEnd === data.periodEnd)) {
+      return { code: 'DUPLICATE_STATEMENT', message: 'A statement for this card and period end already exists' };
+    }
   }
   return null;
 }

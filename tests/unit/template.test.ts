@@ -13,9 +13,15 @@ describe('template.yaml guardrails', () => {
   const res = tpl.Resources as Record<string, any>;
   const ofType = (t: string) => Object.entries(res).filter(([, r]) => r.Type === t);
 
-  it('uses the nodejs24.x runtime, ARM, and a single API function', () => {
+  it('uses the nodejs24.x runtime on ARM with exactly two functions: the API and the scheduled purge worker', () => {
     expect(tpl.Globals.Function.Runtime).toBe('nodejs24.x');
-    expect(ofType('AWS::Serverless::Function')).toHaveLength(1);
+    expect(tpl.Globals.Function.Architectures).toEqual(['arm64']);
+    expect(ofType('AWS::Serverless::Function').map(([n]) => n).sort()).toEqual(['ApiFunction', 'PurgeFunction']);
+    const purge = res.PurgeFunction.Properties;
+    expect(Object.values(purge.Events as Record<string, any>).map((e) => e.Type)).toEqual(['Schedule']); // not reachable over HTTP
+    expect(JSON.stringify(res.PurgeFunction.Properties.Policies)).not.toMatch(/ssm:|"\*"/);
+    expect(res.ApiFunction.Metadata.BuildProperties.EntryPoints).toEqual(['src/handler.ts']);
+    expect(res.PurgeFunction.Metadata.BuildProperties.EntryPoints).toEqual(['src/purge-handler.ts']);
   });
   it('has no local-auth flag, no Function URL, no VPC/NAT, no CORS, no wildcard IAM', () => {
     expect(JSON.stringify(res)).not.toMatch(/LOCAL_AUTH|LocalAuth/i);
@@ -39,7 +45,7 @@ describe('template.yaml guardrails', () => {
       expect(e.Properties.Auth.Authorizer, name).toBe('CognitoJwt');
       expect(e.Properties.Auth.AuthorizationScopes, name).toHaveLength(1);
     }
-    expect(Object.keys(events)).toHaveLength(9);
+    expect(Object.keys(events)).toHaveLength(15);
     expect(res.HttpApi.Properties.Auth.DefaultAuthorizer).toBe('CognitoJwt');
   });
   it('Cognito client is public (no secret), code flow only, short-lived tokens, revocation on', () => {
@@ -59,6 +65,7 @@ describe('template.yaml guardrails', () => {
     expect(d.Properties.BillingMode).toBe('PAY_PER_REQUEST');
     expect(d.Properties.SSESpecification.SSEEnabled).toBe(true);
     expect(d.Properties.PointInTimeRecoverySpecification.PointInTimeRecoveryEnabled).toBe(true);
+    expect(d.Properties.GlobalSecondaryIndexes.map((g: any) => [g.IndexName, g.Projection.ProjectionType])).toEqual([['gsi1', 'KEYS_ONLY']]);
     expect(res.OpsTable.Properties.TimeToLiveSpecification).toEqual({ AttributeName: 'ttl', Enabled: true });
     expect(res.UserPool.DeletionPolicy).toBe('Retain');
   });

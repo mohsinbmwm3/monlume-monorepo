@@ -3,11 +3,12 @@ import { MoneyError, add, formatMinor, money, parseMinor, ratioBps, sub, sum, to
 
 describe('money', () => {
   it('parses and formats exact integers beyond float precision', () => {
-    expect(formatMinor(parseMinor('9007199254740993'))).toBe('9007199254740993');
+    expect(formatMinor(parseMinor('99999999999999'))).toBe('99999999999999');
+    expect(parseMinor('100000000000000')).toBe(100_000_000_000_000n); // iOS Money.maxInputPaise
     expect(parseMinor('-5')).toBe(-5n);
     expect(parseMinor('0')).toBe(0n);
   });
-  it.each(['', '1.5', '01', '-0x1', '1e3', ' 1', 'NaN', '10000000000000000', '+1', '--1'])('rejects %j', (v) => {
+  it.each(['', '1.5', '01', '-0x1', '1e3', ' 1', 'NaN', '100000000000001', '10000000000000000', '+1', '--1'])('rejects %j', (v) => {
     expect(() => parseMinor(v)).toThrow(MoneyError);
   });
   it('adds/subtracts same currency exactly (0.1+0.2 analogue in paise)', () => {

@@ -20,10 +20,10 @@ Add headers `x-local-identity: alice|bob`. Optional `x-local-scopes: monlume/rea
 - On account switch, keep local stores and outboxes separate per user id from `/v1/me`; never upload one user's queue under another.
 
 ## 5. Sync rules
-Local SwiftData stays the working store; sync is optional and offline mode must keep working. Outbox rows hold `mutationId`, `kind`, `recordId`, `baseVersion`, payload. See `docs/API.md` for retry/conflict handling. Do not sync real financial records until push/pull is proven end-to-end against the dev stack with synthetic accounts.
+The app works with no account. Local data stays the working store. Cloud sync is off until the user opts in (`PUT /v1/sync/consent`); show the consent text from `docs/PRIVACY_AND_ENCRYPTION.md`. Turning sync off offers cloud wipe (`DELETE /v1/sync/data`). Offline mode must keep working. Outbox rows hold `mutationId`, `kind`, `recordId`, `baseVersion`, payload. See `docs/API.md` for retry/conflict handling. Do not sync real financial records until push/pull is proven end-to-end against the dev stack with synthetic accounts.
 
 ## 6. Entity mapping
-bankAccount, balanceSnapshot, creditCard, cardStatement, cardTransaction, loan (card-linked via `cardId`), investmentHolding, valuationSnapshot, goal. Field names are the OpenAPI names; flag differences from SwiftData models to the backend session rather than adapting silently. Never send full card/account numbers: only `lastFour`/`maskedSuffix`.
+14 record kinds; see `docs/IOS_CONTRACT_ALIGNMENT.md` for every difference from the iOS models (decimal-string money, `provenance`, opaque ids, statements as records). Flag differences rather than adapting silently. Never send full card/account numbers: only `lastFour`/`maskedSuffix`.
 
 ## 7. Unsupported for now
-`/v1/plan/preview` and `/v1/account/export` return 501. Handle by hiding the feature (see `/v1/me` `capabilities`).
+`/v1/plan/preview` returns 501. Handle by hiding the feature (see `/v1/me` `capabilities`).

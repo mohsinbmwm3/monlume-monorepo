@@ -2,12 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { InMemoryRepository } from '../../src/repositories/memory.js';
 import { ContentionError, type CommitInput, type TenantMeta } from '../../src/repositories/types.js';
 import { encodeCursor } from '../../src/security/cursor.js';
-import { ALICE, BOB, KEY, acct, del, harness, push, upsert, uuid } from '../helpers.js';
+import { ALICE, BOB, KEY, acct, card, del, goal, harness, push, upsert, uuid } from '../helpers.js';
 
 const snap = (accountId: string, over: Record<string, unknown> = {}) => ({
-  accountId, balanceMinor: '28500000', currency: 'INR', balanceType: 'ledger', asOf: '2026-12-30T12:00:00Z', source: 'manual', ...over,
+  accountId, balanceMinor: '28500000', currency: 'INR', balanceType: 'ledger', asOf: '2026-12-30T12:00:00Z', provenance: 'manual', ...over,
 });
-const goal = (name = 'g', over: Record<string, unknown> = {}) => ({ name, currency: 'INR', targetMinor: '1', ...over });
 type Res = { status: string; error?: { code: string }; [k: string]: any };
 
 describe('push: validation and envelope', () => {
@@ -48,7 +47,7 @@ describe('push: validation and envelope', () => {
     ['bad timestamp', { asOf: '2026-12-30 12:00' }],
     ['offset timestamp', { asOf: '2026-12-30T12:00:00+05:30' }],
     ['unknown field (full account number)', { fullAccountNumber: '123456789012' }],
-    ['unknown source', { source: 'scraped' }],
+    ['unknown provenance', { provenance: 'scraped' }],
   ];
   it.each(invalidData)('invalid: %s', async (_n, over) => {
     const h = harness();
@@ -62,27 +61,26 @@ describe('push: validation and envelope', () => {
   it('rejects negative and zero amounts where positive is required; allows signed balances', async () => {
     const h = harness();
     const cardId = uuid();
-    await push(h, [upsert('creditCard', cardId, { issuer: 'Demo', nickname: 'N', currency: 'INR' })]);
+    await push(h, [upsert('creditCard', cardId, card())]);
     const tx = (amountMinor: string) =>
-      upsert('cardTransaction', uuid(), { cardId, kind: 'fee', amountMinor, currency: 'INR', date: '2026-12-10', status: 'billed', source: 'manual' });
+      upsert('cardTransaction', uuid(), { cardId, kind: 'fee', title: 'Fee', amountMinor, currency: 'INR', date: '2026-12-10', status: 'billed', provenance: 'manual' });
     const r = await push(h, [tx('0'), tx('-5'), tx('5')]);
     expect(r.body.results.map((x: Res) => x.status)).toEqual(['invalid', 'invalid', 'accepted']);
     const accountId = uuid();
     const r2 = await push(h, [upsert('bankAccount', accountId, acct()), upsert('balanceSnapshot', uuid(), snap(accountId, { balanceMinor: '-1500' }))]);
     expect(r2.body.results.map((x: Res) => x.status)).toEqual(['accepted', 'accepted']);
   });
-  it('statement: dueDate before statementDate is invalid; unknown amounts stay absent (not zero)', async () => {
+  it('cardSnapshot: unknown amounts stay absent (not zero) and unknown limit is allowed', async () => {
     const h = harness();
     const cardId = uuid();
-    await push(h, [upsert('creditCard', cardId, { issuer: 'D', nickname: 'N', currency: 'INR' })]);
-    const base = { cardId, currency: 'INR', statementDate: '2026-12-15', creditLimitMinor: '100', asOf: '2026-12-30T00:00:00Z', source: 'manual' };
-    const bad = await push(h, [upsert('cardStatement', uuid(), { ...base, dueDate: '2026-12-01' })]);
-    expect(bad.body.results[0].status).toBe('invalid');
+    await push(h, [upsert('creditCard', cardId, card())]);
     const sid = uuid();
-    await push(h, [upsert('cardStatement', sid, { ...base, dueDate: '2027-01-04' })]);
+    const r = await push(h, [upsert('cardSnapshot', sid, { cardId, currency: 'INR', asOf: '2026-12-30T00:00:00Z', provenance: 'manual' })]);
+    expect(r.body.results[0].status).toBe('accepted');
     const pulled = await h.call({ path: '/v1/sync/pull' });
     const c = pulled.body.changes.find((x: { recordId: string }) => x.recordId === sid);
     expect(c.data.remainingBilledMinor).toBeUndefined();
+    expect(c.data.creditLimitMinor).toBeUndefined();
   });
   it('rejects bad envelopes: schemaVersion, empty, too many, malformed JSON, content type, oversize, extras, no body', async () => {
     const h = harness();
@@ -109,7 +107,7 @@ describe('push: validation and envelope', () => {
     const h = harness();
     const id = uuid();
     const r = await push(h, [
-      { ...del('goal', id, 0), data: { name: 'x' } },
+      { ...del('goal', id, 0), data: { title: 'x' } },
       { mutationId: uuid(), kind: 'goal', recordId: id, baseVersion: 0, operation: 'upsert' },
       del('goal', uuid(), 0),
       { ...upsert('goal', id, {}), operation: 'merge' },
@@ -340,7 +338,7 @@ describe('pull: ordering, pagination, cursors', () => {
   it('cursor ahead of the server (e.g. restored backup) → 410 RESYNC_REQUIRED, not silent loss', async () => {
     const h = harness();
     await seed(h, 2);
-    const r = await h.call({ path: '/v1/sync/pull', query: { cursor: encodeCursor(KEY, ALICE, 50) } });
+    const r = await h.call({ path: '/v1/sync/pull', query: { cursor: encodeCursor(KEY, ALICE, 1, 50) } });
     expect(r.status).toBe(410);
     expect(r.body.error.code).toBe('RESYNC_REQUIRED');
   });
@@ -353,7 +351,7 @@ describe('pull: ordering, pagination, cursors', () => {
     }
     const h = harness(new Trimmed());
     await seed(h, 3);
-    const r = await h.call({ path: '/v1/sync/pull', query: { cursor: encodeCursor(KEY, ALICE, 1) } });
+    const r = await h.call({ path: '/v1/sync/pull', query: { cursor: encodeCursor(KEY, ALICE, 1, 1) } });
     expect(r.status).toBe(410);
     expect(r.body.error.code).toBe('RESYNC_REQUIRED');
   });

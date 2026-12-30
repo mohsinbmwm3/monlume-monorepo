@@ -1,0 +1,50 @@
+# Deployment readiness checklist
+
+Nothing has been deployed. Tick an item only after you have evidence.
+
+## Verified in the sandbox
+
+- [x] Typecheck, lint, 218 tests and secret scan pass on Node 24.24.0 (`npm run check`)
+- [x] 11 DynamoDB repository tests and the full suite file by file pass against moto's DynamoDB server
+- [x] `sam validate --lint` reports a valid template
+- [x] `sam build` succeeds on Node 24; bundle contains no local or test code
+- [x] `cfn-lint` clean
+- [x] `npm audit`: 0 vulnerabilities
+- [x] OpenAPI and examples regenerate with no drift
+- [x] TypeScript engine reproduces the iOS golden fixtures
+
+## Not verified (blocking)
+
+- [ ] Real DynamoDB Local run (`docker compose up -d`, then `npm run test:ddb`). moto is a stand-in; semantics can differ.
+- [ ] A single full-suite run against moto. Sustained load made the sandbox moto server die, so files ran one at a time with a fresh server.
+- [ ] Real Cognito, authorizer and scope behaviour
+- [ ] Purge, export, wipe and alarms on AWS
+- [ ] INR budget accepted by AWS Budgets in ap-south-1 (otherwise set `BudgetCurrency=USD`)
+- [ ] `nodejs24.x` available in ap-south-1
+- [ ] iOS adapter built and run against the contract
+
+## Owner decisions
+
+- [ ] Money wire format: decimal strings (current) or JSON numbers
+- [ ] End-to-end encryption or server-side compute
+- [ ] Customer-managed KMS
+- [ ] Dedicated personal AWS account and profile; alert email
+- [ ] WAF or REST API edge before general release
+- [ ] Consent text and privacy wording for sync
+
+## Provisional settings applied
+
+Region ap-south-1; budget 500 per month (currency parameter); callback `monlume://auth/callback`; Cognito only; Google and Apple deferred; 90-day idempotency; 14-day log retention; no CMK.
+
+## Pre-deploy steps
+
+1. Create the cursor-signing SSM SecureString out of band.
+2. `sam validate --lint`, `sam build`, review the changeset.
+3. Deploy only with explicit approval, to the dedicated account.
+4. Run negative auth tests, two-user isolation and consent gating against the stack.
+5. Exercise delete, export and wipe with synthetic users; confirm the purge schedule and alarm.
+6. Inspect logs for bodies, tokens and amounts.
+
+## Pre-beta gates (real data)
+
+Independent security review, restore test, incident runbook, privacy notice and consent text reviewed by Legal, E2EE decision, WAF or edge decision, dependency and SBOM policy.

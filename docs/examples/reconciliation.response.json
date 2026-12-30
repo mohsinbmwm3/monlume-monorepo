@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "results": [
+    {
+      "statementId": "stmt-aurora-202612",
+      "cardId": "card-aurora",
+      "status": "reconciled",
+      "computedClosingMinor": "3254500",
+      "printedClosingMinor": "3254500",
+      "differenceMinor": "0",
+      "openingDifferenceMinor": null,
+      "missingMonthsBefore": 0,
+      "gapDifferenceMinor": null,
+      "estimatedLineCount": 0,
+      "issues": [],
+      "totals": {
+        "purchasesMinor": "1646500",
+        "paymentsMinor": "1500000",
+        "refundsMinor": "0",
+        "interestMinor": "82500",
+        "feesMinor": "59000",
+        "taxesMinor": "25500",
+        "reversalsMinor": "59000",
+        "emiConversionsMinor": "0",
+        "emiInstalmentsMinor": "0",
+        "adjustmentsDebitMinor": "0",
+        "adjustmentsCreditMinor": "0"
+      }
+    }
+  ]
+}

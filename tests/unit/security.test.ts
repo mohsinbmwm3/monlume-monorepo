@@ -7,13 +7,13 @@ const K = new Uint8Array(32).fill(1);
 
 describe('cursor', () => {
   it('round-trips for the same tenant', () => {
-    expect(decodeCursor(K, 'sub-a-0001', encodeCursor(K, 'sub-a-0001', 42))).toBe(42);
+    expect(decodeCursor(K, 'sub-a-0001', encodeCursor(K, 'sub-a-0001', 3, 42))).toEqual({ epoch: 3, revision: 42 });
   });
   it('rejects another tenant, tampering, wrong key and garbage', () => {
-    const c = encodeCursor(K, 'sub-a-0001', 42);
+    const c = encodeCursor(K, 'sub-a-0001', 1, 42);
     expect(() => decodeCursor(K, 'sub-b-0001', c)).toThrow();
     const [body, tag] = c.split('.') as [string, string];
-    const forged = Buffer.from(JSON.stringify({ v: 1, r: 1 })).toString('base64url');
+    const forged = Buffer.from(JSON.stringify({ v: 1, e: 1, r: 1 })).toString('base64url');
     expect(() => decodeCursor(K, 'sub-a-0001', `${forged}.${tag}`)).toThrow();
     expect(() => decodeCursor(new Uint8Array(32).fill(2), 'sub-a-0001', c)).toThrow();
     for (const g of ['', 'x', 'a.b.c', `${body}.`, '.'.repeat(3), 'e30.AAAA', 'x'.repeat(500)]) expect(() => decodeCursor(K, 'sub-a-0001', g)).toThrow();

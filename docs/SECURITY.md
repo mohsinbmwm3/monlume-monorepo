@@ -16,13 +16,16 @@ This is a **scaffold**, not a certified or production-secure system. Using AWS s
 | Allowlisted logging; redaction tested | `security/logger.ts` | auth + security tests |
 | no-store, nosniff, HSTS, CSP, no CORS | `security/headers.ts` | auth tests |
 | Per-subject rate limit | `api/app.ts` | auth tests |
-| Account freeze/deletion, no revival by stale token | `sync/lifecycle.ts` | `integration/overview.test.ts` |
+| Account freeze/deletion, no revival by stale token | `sync/lifecycle.ts` | `integration/lifecycle.test.ts` |
+| Cloud sync opt-in; routes 403 until consent | `api/app.ts` | `integration/lifecycle.test.ts` |
+| Purge and wipe: idempotent, retried with backoff, error class only | `sync/lifecycle.ts` | `integration/lifecycle.test.ts`, `integration/dynamodb-repo.test.ts` |
+| Export: recent auth, 3 per day, signed cursor bound to subject | `sync/export.ts` | `integration/lifecycle.test.ts` |
 | Local-auth bypass cannot deploy (guards + bundle check + template test) | `config`, `scripts/bundle.mjs` | security, template, local-server tests |
 
 ## Not yet done (explicit gaps)
-- DynamoDB semantics unverified against a real or local DynamoDB; real Cognito/API Gateway behaviour unverified (no deployment).
+- DynamoDB semantics checked only against moto's DynamoDB server, not real DynamoDB Local or AWS; real Cognito/API Gateway behaviour unverified (no deployment). See SECURITY_REVIEW.md and PRIVACY_AND_ENCRYPTION.md.
 - Refresh-token rotation, MFA enforcement policy, Google/Apple federation, advanced threat protection.
-- Purge/export jobs; backup-expiry procedure and restore test; incident response; WAF/edge (HTTP API has no WAF); customer-managed KMS; SBOM and provenance.
+- Purge and export are implemented but unexercised on AWS; backup-expiry procedure and restore test; incident response; WAF/edge (HTTP API has no WAF); customer-managed KMS; SBOM and provenance.
 - Dependency scan: `npm audit --omit=dev` reported 0 vulnerabilities at build time (advisory databases change; re-run in CI).
 - `scripts/scan-secrets.mjs` is a heuristic scan, not a substitute for a dedicated secrets scanner.
 

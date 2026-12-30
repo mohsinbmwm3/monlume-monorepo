@@ -4,7 +4,7 @@
     {
       "mutationId": "00000000-0000-4000-8000-000000000001",
       "kind": "bankAccount",
-      "recordId": "6d4b3e03-f97d-4884-8259-5e7ef2166fa5",
+      "recordId": "acct-everyday",
       "baseVersion": 0,
       "operation": "upsert",
       "data": {
@@ -18,160 +18,302 @@
     {
       "mutationId": "00000000-0000-4000-8000-000000000002",
       "kind": "balanceSnapshot",
-      "recordId": "69a02f3b-b009-4c0b-a2d0-a8ea64bd6386",
+      "recordId": "bal-everyday-20261230",
       "baseVersion": 0,
       "operation": "upsert",
       "data": {
-        "accountId": "6d4b3e03-f97d-4884-8259-5e7ef2166fa5",
+        "accountId": "acct-everyday",
         "balanceMinor": "28500000",
         "currency": "INR",
         "balanceType": "ledger",
         "asOf": "2026-12-30T12:00:00Z",
-        "source": "manual"
+        "provenance": "manual"
       }
     },
     {
       "mutationId": "00000000-0000-4000-8000-000000000003",
       "kind": "creditCard",
-      "recordId": "11111111-1111-4111-8111-111111111111",
+      "recordId": "card-aurora",
       "baseVersion": 0,
       "operation": "upsert",
       "data": {
+        "name": "Aurora Travel Card",
         "issuer": "Demo Bank",
-        "nickname": "Demo Travel Card",
         "maskedSuffix": "1111",
         "currency": "INR",
-        "limitGroupId": "33333333-3333-4333-8333-333333333333"
+        "limitGroupId": "limit-aurora"
       }
     },
     {
       "mutationId": "00000000-0000-4000-8000-000000000004",
       "kind": "creditCard",
-      "recordId": "11111111-1111-4111-8111-222222222222",
+      "recordId": "card-aurora-addon",
       "baseVersion": 0,
       "operation": "upsert",
       "data": {
+        "name": "Aurora Add-on Card",
         "issuer": "Demo Bank",
-        "nickname": "Demo Add-on Card",
         "currency": "INR",
-        "limitGroupId": "33333333-3333-4333-8333-333333333333"
+        "limitGroupId": "limit-aurora"
       }
     },
     {
       "mutationId": "00000000-0000-4000-8000-000000000005",
-      "kind": "cardStatement",
-      "recordId": "22222222-2222-4222-8222-222222222222",
+      "kind": "cardSnapshot",
+      "recordId": "snap-aurora-20261230",
       "baseVersion": 0,
       "operation": "upsert",
       "data": {
-        "cardId": "11111111-1111-4111-8111-111111111111",
+        "cardId": "card-aurora",
         "currency": "INR",
-        "statementDate": "2026-12-15",
-        "dueDate": "2027-01-04",
         "creditLimitMinor": "30000000",
         "remainingBilledMinor": "4250000",
         "postedUnbilledMinor": "1200000",
         "futureEmiPrincipalMinor": "6000000",
         "pendingMinor": "150000",
+        "statementDate": "2026-12-15",
+        "dueDate": "2027-01-04",
         "asOf": "2026-12-30T08:00:00Z",
-        "source": "manual"
+        "provenance": "manual"
       }
     },
     {
       "mutationId": "00000000-0000-4000-8000-000000000006",
       "kind": "cardTransaction",
-      "recordId": "44444444-4444-4444-8444-444444444441",
+      "recordId": "ent-fee-1",
       "baseVersion": 0,
       "operation": "upsert",
       "data": {
-        "cardId": "11111111-1111-4111-8111-111111111111",
-        "kind": "fee",
-        "amountMinor": "59000",
-        "currency": "INR",
+        "cardId": "card-aurora",
         "date": "2026-12-10",
+        "title": "Annual fee (fictional)",
+        "amountMinor": "59000",
+        "kind": "fee",
+        "category": "annualFee",
+        "currency": "INR",
         "status": "billed",
-        "source": "manual",
-        "label": "Annual fee (fictional)"
+        "provenance": "manual"
       }
     },
     {
       "mutationId": "00000000-0000-4000-8000-000000000007",
       "kind": "cardTransaction",
-      "recordId": "44444444-4444-4444-8444-444444444442",
+      "recordId": "ent-int-1",
       "baseVersion": 0,
       "operation": "upsert",
       "data": {
-        "cardId": "11111111-1111-4111-8111-111111111111",
-        "kind": "interest",
-        "amountMinor": "82500",
-        "currency": "INR",
+        "cardId": "card-aurora",
         "date": "2026-12-12",
+        "title": "Finance charge",
+        "amountMinor": "82500",
+        "kind": "interest",
+        "category": "financeInterest",
+        "currency": "INR",
         "status": "billed",
         "paidOn": "2026-12-20",
-        "source": "manual"
+        "provenance": "manual"
       }
     },
     {
       "mutationId": "00000000-0000-4000-8000-000000000008",
       "kind": "cardTransaction",
-      "recordId": "44444444-4444-4444-8444-444444444443",
+      "recordId": "ent-tax-1",
       "baseVersion": 0,
       "operation": "upsert",
       "data": {
-        "cardId": "11111111-1111-4111-8111-111111111111",
-        "kind": "tax",
-        "amountMinor": "25500",
-        "currency": "INR",
+        "cardId": "card-aurora",
         "date": "2026-12-12",
+        "title": "GST on charges",
+        "amountMinor": "25500",
+        "kind": "tax",
+        "category": "gst",
+        "currency": "INR",
         "status": "billed",
-        "source": "manual"
+        "provenance": "manual"
       }
     },
     {
       "mutationId": "00000000-0000-4000-8000-000000000009",
       "kind": "cardTransaction",
-      "recordId": "44444444-4444-4444-8444-444444444444",
+      "recordId": "ent-rev-1",
       "baseVersion": 0,
       "operation": "upsert",
       "data": {
-        "cardId": "11111111-1111-4111-8111-111111111111",
-        "kind": "feeReversal",
-        "amountMinor": "59000",
-        "currency": "INR",
+        "cardId": "card-aurora",
         "date": "2026-12-18",
+        "title": "Annual fee reversal",
+        "amountMinor": "59000",
+        "kind": "reversal",
+        "category": "reversal",
+        "currency": "INR",
         "status": "posted",
-        "linkedRecordId": "44444444-4444-4444-8444-444444444441",
-        "verified": true,
-        "source": "verified"
+        "linkedEntryId": "ent-fee-1",
+        "provenance": "verified"
       }
     },
     {
       "mutationId": "00000000-0000-4000-8000-000000000010",
+      "kind": "sourceDocument",
+      "recordId": "src-aurora-1226",
+      "baseVersion": 0,
+      "operation": "upsert",
+      "data": {
+        "title": "Aurora statement Dec 2026 (fictional)",
+        "statementDate": "2026-12-15",
+        "note": "Synthetic"
+      }
+    },
+    {
+      "mutationId": "00000000-0000-4000-8000-000000000011",
+      "kind": "statement",
+      "recordId": "stmt-aurora-202612",
+      "baseVersion": 0,
+      "operation": "upsert",
+      "data": {
+        "cardId": "card-aurora",
+        "currency": "INR",
+        "periodStart": "2026-11-16",
+        "periodEnd": "2026-12-15",
+        "dueDate": "2027-01-04",
+        "openingMinor": "3000000",
+        "printedClosingMinor": "3254500",
+        "sourceId": "src-aurora-1226",
+        "provenance": "manual",
+        "lines": [
+          {
+            "id": "ln-aurora-12-01",
+            "statementId": "stmt-aurora-202612",
+            "cardId": "card-aurora",
+            "provenance": "manual",
+            "sourceRef": "p1 · line 1",
+            "date": "2026-11-20",
+            "title": "Travel booking",
+            "amountMinor": "1500000",
+            "direction": "debit",
+            "category": "purchase"
+          },
+          {
+            "id": "ln-aurora-12-02",
+            "statementId": "stmt-aurora-202612",
+            "cardId": "card-aurora",
+            "provenance": "manual",
+            "sourceRef": "p1 · line 2",
+            "date": "2026-12-01",
+            "title": "Bill payment from bank",
+            "amountMinor": "1500000",
+            "direction": "credit",
+            "category": "payment"
+          },
+          {
+            "id": "ln-aurora-12-03",
+            "statementId": "stmt-aurora-202612",
+            "cardId": "card-aurora",
+            "provenance": "manual",
+            "sourceRef": "p1 · line 3",
+            "date": "2026-12-10",
+            "title": "Annual fee",
+            "amountMinor": "59000",
+            "direction": "debit",
+            "category": "annualFee"
+          },
+          {
+            "id": "ln-aurora-12-04",
+            "statementId": "stmt-aurora-202612",
+            "cardId": "card-aurora",
+            "provenance": "manual",
+            "sourceRef": "p1 · line 4",
+            "date": "2026-12-12",
+            "title": "Finance charge",
+            "amountMinor": "82500",
+            "direction": "debit",
+            "category": "financeInterest"
+          },
+          {
+            "id": "ln-aurora-12-05",
+            "statementId": "stmt-aurora-202612",
+            "cardId": "card-aurora",
+            "provenance": "manual",
+            "sourceRef": "p1 · line 5",
+            "date": "2026-12-12",
+            "title": "GST on charges",
+            "amountMinor": "25500",
+            "direction": "debit",
+            "category": "gst"
+          },
+          {
+            "id": "ln-aurora-12-06",
+            "statementId": "stmt-aurora-202612",
+            "cardId": "card-aurora",
+            "provenance": "manual",
+            "sourceRef": "p1 · line 6",
+            "date": "2026-12-14",
+            "title": "Annual fee reversal",
+            "amountMinor": "59000",
+            "direction": "credit",
+            "category": "reversal",
+            "linkedLineId": "ln-aurora-12-03"
+          },
+          {
+            "id": "ln-aurora-12-07",
+            "statementId": "stmt-aurora-202612",
+            "cardId": "card-aurora",
+            "provenance": "manual",
+            "sourceRef": "p1 · line 7",
+            "date": "2026-12-14",
+            "title": "Groceries",
+            "amountMinor": "146500",
+            "direction": "debit",
+            "category": "purchase"
+          }
+        ]
+      }
+    },
+    {
+      "mutationId": "00000000-0000-4000-8000-000000000012",
       "kind": "loan",
-      "recordId": "55555555-5555-4555-8555-555555555555",
+      "recordId": "loan-personal",
       "baseVersion": 0,
       "operation": "upsert",
       "data": {
         "name": "Demo personal loan",
         "lenderName": "Demo Lender",
         "currency": "INR",
-        "outstandingPrincipalMinor": "45000000",
+        "remainingPrincipalMinor": "45000000",
         "annualRateBps": 1150,
+        "monthsRemaining": 30,
         "status": "active",
         "asOf": "2026-12-30T08:00:00Z",
-        "source": "estimated"
+        "provenance": "estimated"
       }
     },
     {
-      "mutationId": "00000000-0000-4000-8000-000000000011",
+      "mutationId": "00000000-0000-4000-8000-000000000013",
+      "kind": "loan",
+      "recordId": "emi-aurora-phone",
+      "baseVersion": 0,
+      "operation": "upsert",
+      "data": {
+        "name": "Phone EMI",
+        "cardId": "card-aurora",
+        "currency": "INR",
+        "remainingPrincipalMinor": "6000000",
+        "annualRateBps": 1400,
+        "monthsRemaining": 10,
+        "status": "active",
+        "provenance": "manual"
+      }
+    },
+    {
+      "mutationId": "00000000-0000-4000-8000-000000000014",
       "kind": "investmentHolding",
-      "recordId": "66666666-6666-4666-8666-666666666666",
+      "recordId": "hold-index",
       "baseVersion": 0,
       "operation": "upsert",
       "data": {
         "name": "Demo index fund",
         "assetClass": "mutualFund",
         "currency": "INR",
+        "costMinor": "15000000",
         "flowsComplete": true,
         "flows": [
           {
@@ -182,35 +324,68 @@
             "date": "2025-07-05",
             "amountMinor": "-5000000"
           }
-        ]
+        ],
+        "provenance": "manual"
       }
     },
     {
-      "mutationId": "00000000-0000-4000-8000-000000000012",
+      "mutationId": "00000000-0000-4000-8000-000000000015",
       "kind": "valuationSnapshot",
-      "recordId": "77777777-7777-4777-8777-777777777777",
+      "recordId": "val-index-20261230",
       "baseVersion": 0,
       "operation": "upsert",
       "data": {
-        "holdingId": "66666666-6666-4666-8666-666666666666",
+        "holdingId": "hold-index",
         "valueMinor": "17250000",
         "currency": "INR",
         "asOf": "2026-12-30T00:00:00Z",
-        "source": "manual"
+        "provenance": "manual"
       }
     },
     {
-      "mutationId": "00000000-0000-4000-8000-000000000013",
+      "mutationId": "00000000-0000-4000-8000-000000000016",
       "kind": "goal",
-      "recordId": "88888888-8888-4888-8888-888888888888",
+      "recordId": "goal-emergency",
       "baseVersion": 0,
       "operation": "upsert",
       "data": {
-        "name": "Demo emergency fund",
+        "title": "Demo emergency fund",
         "currency": "INR",
         "targetMinor": "60000000",
-        "currentMinor": "28500000",
+        "allocatedMinor": "28500000",
         "targetDate": "2027-12-31"
+      }
+    },
+    {
+      "mutationId": "00000000-0000-4000-8000-000000000017",
+      "kind": "netWorthSnapshot",
+      "recordId": "nw-20261230",
+      "baseVersion": 0,
+      "operation": "upsert",
+      "data": {
+        "date": "2026-12-30",
+        "currency": "INR",
+        "cashMinor": "28500000",
+        "portfolioMinor": "17250000",
+        "portfolioCostMinor": "15000000",
+        "cardExposureMinor": "11450000",
+        "provenance": "manual"
+      }
+    },
+    {
+      "mutationId": "00000000-0000-4000-8000-000000000018",
+      "kind": "planAssumptions",
+      "recordId": "plan",
+      "baseVersion": 0,
+      "operation": "upsert",
+      "data": {
+        "currency": "INR",
+        "monthlyNetSalaryMinor": "9500000",
+        "monthlyNonCardExpensesMinor": "4200000",
+        "cashReserveMinor": "10000000",
+        "oneTimeBonusMinor": "0",
+        "includeBonus": false,
+        "months": 6
       }
     }
   ]

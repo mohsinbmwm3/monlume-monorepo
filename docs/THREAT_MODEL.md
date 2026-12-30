@@ -17,6 +17,6 @@ Owner for all risks: Mohsin (until named otherwise). Status: design-level plus l
 | Cost abuse / DoS | Gateway throttle (10 rps, burst 20), Lambda reserved concurrency, per-subject limit, body ≤128 KiB, page ≤100, quotas, alarms, budget | rate-limit, size tests | Throttles/budgets are not hard caps; HTTP API has no WAF; anonymous traffic can reach only `/health` and the authorizer |
 | Availability | Stateless Lambda, on-demand DynamoDB | contention tests | Single region; per-tenant revision counter serializes writes |
 | Backup & restore | PITR on data table, Retain policy | none | Restore never exercised; restored state may be behind client cursors (410 RESYNC handles) |
-| Deletion | Immediate freeze; purge function; minimal deleted marker | lifecycle tests | Purge job and backup-expiry not wired; PITR retains data up to 35 days after deletion (document to users) |
+| Deletion | Immediate freeze; scheduled purge worker with retries; minimal deleted marker | lifecycle tests | Purge worker implemented (retries, alarm); not run on AWS; PITR retains data up to 35 days after deletion (document to users) |
 | Replay / duplicate mutations | Idempotency table w/ payload hash | idempotency tests | 90-day horizon: older retries re-evaluate (conflict) rather than silently duplicate |
 | Cursor tampering / cross-tenant cursor | HMAC bound to subject + revision | cursor tests | Key rotation procedure not defined |

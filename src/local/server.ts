@@ -27,6 +27,9 @@ const app = createApp({
 
 async function seed(): Promise<void> {
   const sub = LOCAL_IDENTITIES.alice;
+  // Sync is opt-in: alice has consented; bob has an account but has not enabled sync.
+  const consent = await app(buildEvent({ method: 'PUT', path: '/v1/sync/consent', claims: syntheticClaims(sub, now()), body: { state: 'enabled', consentVersion: 1 } }));
+  if (consent.statusCode !== 200) throw new Error('consent seed failed');
   const res = await app(buildEvent({ method: 'POST', path: '/v1/sync/push', claims: syntheticClaims(sub, now()), body: { schemaVersion: 1, mutations: seedMutations() } }));
   if (res.statusCode !== 200) throw new Error('seed failed');
 }
@@ -68,5 +71,5 @@ const server = createServer((req, res) => {
 await seed();
 server.listen(port, '127.0.0.1', () => {
   console.log(`MonLume LOCAL mock API on http://127.0.0.1:${port}  (synthetic data, in-memory, local auth)`);
-  console.log('Use header  x-local-identity: alice   (seeded)   or   bob   (empty)');
+  console.log('Use header  x-local-identity: alice  (sync enabled, seeded)  or  bob  (account, sync NOT enabled)');
 });

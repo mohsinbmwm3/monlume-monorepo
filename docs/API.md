@@ -9,5 +9,9 @@ The authoritative contract is `openapi.yaml`; this page lists behaviours that ar
 - Delete creates a tombstone; the id cannot be recreated. Use new ids for re-creation.
 - Parent records (`bankAccount`, `creditCard`, `investmentHolding`) must be pushed before (or earlier in the same batch as) children; children must use the same currency as the parent.
 - Pull: persist `nextCursor` only after applying the page. Your own pushes appear in pull; dedupe by `revision`. On 410 `RESYNC_REQUIRED` clear the cursor and rebuild.
+- Cloud sync is opt-in. `PUT /v1/sync/consent` with `state: enabled` and the current `consentVersion` (see `/v1/me` `sync.requiredConsentVersion`). Until then, sync-dependent routes return 403 `SYNC_NOT_ENABLED`.
+- `DELETE /v1/sync/data` (recent auth) returns 202, disables sync and schedules the wipe. After a wipe, 410 `RESYNC_REQUIRED` and a new epoch mean: re-consent and re-upload from local data.
+- Full resync: `GET /v1/sync/snapshot`, then pull from `resumeCursor`.
+- Export: `POST /v1/account/export` then page `GET /v1/account/export/{exportId}` (valid 24 hours, 3 per day).
 - Limits: 25 mutations, 128 KiB body, page ≤ 100, 5000 records per user, 120 requests/minute per user (local mock is relaxed).
-- Status codes: 200, 202 (delete), 400, 401, 403 (`INSUFFICIENT_SCOPE`, `REAUTH_REQUIRED`, `ACCOUNT_FROZEN`, `ACCOUNT_DELETED`), 404, 410, 413, 415, 429, 501, 500.
+- Status codes: 200, 202 (delete), 400, 401, 403 (`INSUFFICIENT_SCOPE`, `REAUTH_REQUIRED`, `ACCOUNT_FROZEN`, `ACCOUNT_DELETED`, `SYNC_NOT_ENABLED`), 409 (`WIPE_IN_PROGRESS`, `CONSENT_VERSION_MISMATCH`), 404, 410, 413, 415, 429, 501 (plan preview only), 500.

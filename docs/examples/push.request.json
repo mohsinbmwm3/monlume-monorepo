@@ -4,7 +4,7 @@
     {
       "mutationId": "00000000-0000-4000-8000-000000000001",
       "kind": "bankAccount",
-      "recordId": "6d4b3e03-f97d-4884-8259-5e7ef2166fa5",
+      "recordId": "acct-everyday",
       "baseVersion": 0,
       "operation": "upsert",
       "data": {
@@ -18,16 +18,16 @@
     {
       "mutationId": "00000000-0000-4000-8000-000000000002",
       "kind": "balanceSnapshot",
-      "recordId": "69a02f3b-b009-4c0b-a2d0-a8ea64bd6386",
+      "recordId": "bal-everyday-20261230",
       "baseVersion": 0,
       "operation": "upsert",
       "data": {
-        "accountId": "6d4b3e03-f97d-4884-8259-5e7ef2166fa5",
+        "accountId": "acct-everyday",
         "balanceMinor": "28500000",
         "currency": "INR",
         "balanceType": "ledger",
         "asOf": "2026-12-30T12:00:00Z",
-        "source": "manual"
+        "provenance": "manual"
       }
     }
   ]

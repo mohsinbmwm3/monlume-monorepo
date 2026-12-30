@@ -1,0 +1,1776 @@
+openapi: 3.1.0
+info:
+  title: MonLume API
+  version: 0.2.0
+  summary: Secure backend contract for MonLume clients (iOS, Android, web).
+  description: "Contract version 0.2.0 (schemaVersion 1). Aligned with the iOS contract (docs/API_CONTRACT.md in the iOS repo): opaque string\
+    \ ids, Provenance enum, statements with lines, reconciliation and cost-of-credit engine. Amounts are decimal strings, not JSON numbers (see\
+    \ docs/IOS_CONTRACT_ALIGNMENT.md). **All data in examples is fictional.**\n\nConventions\n- Money: integer minor units (paise for INR) serialized\
+    \ as decimal **strings**. Never floats.\n  Unknown amounts are **absent or null**, never `\"0\"`.\n- Timestamps: UTC, RFC 3339 with `Z`. Business\
+    \ dates: `YYYY-MM-DD`.\n- Identity comes only from the verified access token. No request carries a user id.\n- Every authenticated response\
+    \ is `Cache-Control: no-store`. CORS is disabled (native clients).\n- Errors are sanitized: `{ \"error\": { \"code\", \"message\", \"requestId\"\
+    \ } }`.\n- Retries: `GET` is safe to retry. `POST /v1/sync/push` is safe to retry with the same\n  `mutationId`s (idempotent). 429/5xx: retry\
+    \ with exponential backoff and jitter.\n- Scopes: `monlume/read`, `monlume/write`. They are separate; a write token does not read.\n- Not-yet-implemented\
+    \ endpoints return **501** with `NOT_IMPLEMENTED`; they never return mock success.\n"
+servers:
+- url: http://127.0.0.1:8787
+  description: Local mock server (`npm run local`). Synthetic identity via `x-local-identity` header. Local only.
+- url: https://{apiId}.execute-api.ap-south-1.amazonaws.com
+  description: Dev stack (placeholder; not deployed, awaiting owner approval)
+  variables:
+    apiId:
+      default: REPLACE_AFTER_APPROVED_DEPLOY
+security:
+- cognito: []
+tags:
+- name: system
+- name: account
+- name: sync
+- name: insights
+paths:
+  /health:
+    get:
+      tags:
+      - system
+      operationId: getHealth
+      summary: Liveness probe
+      description: Public. Returns nothing but a static status; touches no database or configuration.
+      security: []
+      responses:
+        '200':
+          description: Alive
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+              example:
+                status: ok
+  /v1/me:
+    get:
+      tags:
+      - account
+      operationId: getMe
+      summary: Account state, capabilities and schema version
+      description: First authenticated call provisions an empty account record. It holds no financial data until the user enables sync (PUT /v1/sync/consent).
+      security:
+      - cognito:
+        - monlume/read
+      responses:
+        '200':
+          description: Current user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+              examples:
+                sample:
+                  summary: Real output of the local mock (fictional data)
+                  externalValue: examples/me.response.json
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /v1/sync/push:
+    post:
+      tags:
+      - sync
+      operationId: pushSync
+      summary: Push mutations (idempotent, per-mutation results)
+      description: 'Up to 25 mutations and 128 KiB per request. Mutations are processed **in order and
+
+        independently** (partial success): each result is `accepted`, `duplicate`, `conflict`
+
+        or `invalid`; a failure never rolls back others. The HTTP status is 200 whenever the envelope is valid.
+
+
+        - `accepted`: committed; `version` and server `revision` returned.
+
+        - `duplicate`: same `mutationId` and same normalized request seen before; prior result returned.
+
+        - `conflict`: `baseVersion` is stale (or record deleted). `serverRecord` carries the server copy; resolve explicitly and resubmit with
+        `baseVersion = serverRecord.version`. `CONTENTION` means retry the same mutation.
+
+        - `invalid`: rejected (validation, broken reference, quota, `mutationId` reused with a different payload). Not stored; fix and resend
+        with a new `mutationId`.
+
+
+        Conflicts use server versions, never client clocks. Deleting creates a tombstone; a deleted record id cannot be reused.
+
+        '
+      security:
+      - cognito:
+        - monlume/write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PushRequest'
+            examples:
+              sample:
+                summary: Real output of the local mock (fictional data)
+                externalValue: examples/push.request.json
+      responses:
+        '200':
+          description: Per-mutation results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PushResponse'
+              examples:
+                sample:
+                  summary: Real output of the local mock (fictional data)
+                  externalValue: examples/push.response.json
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: INSUFFICIENT_SCOPE, ACCOUNT_FROZEN, ACCOUNT_DELETED or SYNC_NOT_ENABLED (user has not opted in to cloud sync)
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMedia'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /v1/sync/pull:
+    get:
+      tags:
+      - sync
+      operationId: pullSync
+      summary: Ordered tenant-scoped changes
+      description: 'Returns changes with `revision` greater than the cursor, ascending, including deletions as tombstones
+
+        (`operation: delete`, `data: null`). Revisions are contiguous per user. Store `nextCursor` after applying a page.
+
+        The cursor is opaque, signed and bound to the user; do not construct or modify it.
+
+        Pulling returns your own pushes too; deduplicate by `revision`.
+
+        `410 RESYNC_REQUIRED`: discard the cursor, pull from the beginning and rebuild local state from the server.
+
+        '
+      security:
+      - cognito:
+        - monlume/read
+      parameters:
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 200
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 100
+      responses:
+        '200':
+          description: A page of changes
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PullResponse'
+              examples:
+                sample:
+                  summary: Real output of the local mock (fictional data)
+                  externalValue: examples/pull.response.json
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: INSUFFICIENT_SCOPE, ACCOUNT_FROZEN, ACCOUNT_DELETED or SYNC_NOT_ENABLED (user has not opted in to cloud sync)
+        '410':
+          description: Cursor outside retained history or ahead of the server. Full resync required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /v1/overview:
+    get:
+      tags:
+      - insights
+      operationId: getOverview
+      summary: Deterministic, sourced financial overview
+      description: 'Derived only from synced records. Unknown inputs are never treated as zero; `coverage.warnings` and
+
+        `isTrueTotal` say when a figure is a known-items total rather than a true total. Card-linked EMIs are counted
+
+        once (inside card exposure). Cash is the latest ledger balance and is not necessarily live or spendable.
+
+        Totals use INR only; other currencies are excluded with a warning (no FX).
+
+        '
+      security:
+      - cognito:
+        - monlume/read
+      responses:
+        '200':
+          description: Overview
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Overview'
+              examples:
+                sample:
+                  summary: Real output of the local mock (fictional data)
+                  externalValue: examples/overview.response.json
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: INSUFFICIENT_SCOPE, ACCOUNT_FROZEN, ACCOUNT_DELETED or SYNC_NOT_ENABLED (user has not opted in to cloud sync)
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /v1/audit/charges:
+    get:
+      tags:
+      - insights
+      operationId: getChargesAudit
+      summary: Charges breakdown with record references
+      description: charges = billed interest + fees + taxes - verified reversals over ledger entries (by entry date). A reversal counts only with
+        provenance "verified", capped at the charge it reverses. Possible duplicate charges are counted and flagged. For statement-based totals
+        use /v1/cost-of-credit.
+      security:
+      - cognito:
+        - monlume/read
+      parameters:
+      - name: cardId
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/OpaqueId'
+      - name: from
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date
+      - name: to
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date
+      - name: currency
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/Currency'
+      responses:
+        '200':
+          description: Breakdown
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChargesAudit'
+              examples:
+                sample:
+                  summary: Real output of the local mock (fictional data)
+                  externalValue: examples/charges-audit.response.json
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+          description: INSUFFICIENT_SCOPE, ACCOUNT_FROZEN, ACCOUNT_DELETED or SYNC_NOT_ENABLED (user has not opted in to cloud sync)
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /v1/plan/preview:
+    post:
+      tags:
+      - insights
+      operationId: previewPlan
+      summary: Scenario preview (NOT IMPLEMENTED)
+      description: Always returns 501 for now. Do not build UI that depends on it.
+      security:
+      - cognito:
+        - monlume/read
+      responses:
+        '501':
+          $ref: '#/components/responses/NotImplemented'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/account/export:
+    post:
+      tags:
+      - account
+      operationId: requestExport
+      summary: Create a data export (ready immediately; paged download)
+      description: Needs write scope and auth_time within 5 minutes. Max 3 per day. Valid 24 hours. Download with GET /v1/account/export/{exportId}.
+        No files, buckets or URLs are used; every page needs a valid token.
+      security: &id001
+      - cognito:
+        - monlume/write
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportCreated'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: WIPE_IN_PROGRESS
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /v1/account:
+    delete:
+      tags:
+      - account
+      operationId: deleteAccount
+      summary: Request account deletion (access freeze is immediate)
+      description: 'Requires monlume/write and auth_time within 5 minutes (else 403 REAUTH_REQUIRED). Access is frozen at once: every other endpoint
+        returns 403 ACCOUNT_FROZEN even if the token has not expired. Idempotent. A scheduled purge worker removes the data (retried with backoff);
+        backups expire per the retention policy; only a minimal deleted marker remains so a stale token cannot revive the account.'
+      security:
+      - cognito:
+        - monlume/write
+      responses:
+        '202':
+          description: Deletion requested
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeleteAccountResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/sync/consent:
+    put:
+      tags:
+      - sync
+      operationId: setSyncConsent
+      summary: Opt in to (or out of) cloud sync
+      description: MonLume works fully on-device without an account. A new account holds no financial data and every sync/insight route returns
+        403 SYNC_NOT_ENABLED until the user explicitly enables sync here with the current consentVersion (see /v1/me sync.requiredConsentVersion).
+        Disabling stops push/pull at once but keeps the cloud copy until DELETE /v1/sync/data.
+      security: *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConsentRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsentResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: WIPE_IN_PROGRESS
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/sync/data:
+    delete:
+      tags:
+      - sync
+      operationId: deleteCloudData
+      summary: Delete the cloud copy of my data (keeps the account)
+      description: Needs auth_time within 5 minutes. Sync is disabled immediately; a background worker removes records, history and idempotency
+        rows (retried with backoff) and increments the sync epoch so every old cursor gets 410 RESYNC_REQUIRED. On-device data is untouched.
+      security: *id001
+      responses:
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WipeResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/sync/snapshot:
+    get:
+      tags:
+      - sync
+      operationId: getSyncSnapshot
+      summary: Full-resync snapshot (live records, paged)
+      description: Use after 410 RESYNC_REQUIRED or on a new device. Page until hasMore is false, replace the local server mirror, then call GET
+        /v1/sync/pull with resumeCursor. Writes racing with the snapshot are delivered by that pull; apply changes idempotently by version.
+      security: &id002
+      - cognito:
+        - monlume/read
+      parameters:
+      - &id006
+        name: cursor
+        in: query
+        schema:
+          type: string
+          maxLength: 400
+      - &id007
+        name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SnapshotPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '410':
+          description: Epoch changed; restart the snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/reconciliation:
+    get:
+      tags:
+      - insights
+      operationId: getReconciliation
+      summary: Statement reconciliation (iOS contract 5.1)
+      description: Computed closing vs printed closing, continuity, missing months and estimated lines per statement. Differences are reported,
+        never repaired.
+      security: *id002
+      parameters:
+      - &id003
+        name: cardId
+        in: query
+        schema:
+          $ref: '#/components/schemas/OpaqueId'
+      - &id004
+        name: from
+        in: query
+        description: Inclusive statement period-end date; omit for lifetime
+        schema:
+          type: string
+          format: date
+      - &id005
+        name: to
+        in: query
+        description: Inclusive
+        schema:
+          type: string
+          format: date
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Reconciliation'
+              examples:
+                sample:
+                  summary: Real output of the local mock (fictional data)
+                  externalValue: examples/reconciliation.response.json
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/cost-of-credit:
+    get:
+      tags:
+      - insights
+      operationId: getCostOfCredit
+      summary: Cost of credit (iOS contract 5.2-5.3)
+      description: 'Billed interest, fees and taxes minus reversals over de-duplicated statement lines, attributed to the statement period (not
+        the transaction date). Billed is not paid. INR only: other currencies are listed in excludedCurrencies and never summed.'
+      security: *id002
+      parameters:
+      - *id003
+      - *id004
+      - *id005
+      - name: groupBy
+        in: query
+        schema:
+          type: string
+          enum:
+          - month
+          - quarter
+          - year
+          default: month
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CostOfCredit'
+              examples:
+                sample:
+                  summary: Real output of the local mock (fictional data)
+                  externalValue: examples/cost-of-credit.response.json
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/account/export/{exportId}:
+    get:
+      tags:
+      - account
+      operationId: getExportPage
+      summary: Download one page of an export
+      description: Live read of non-deleted records in stable order; manifest.consistency is "live". Tombstones are not exported.
+      security: *id002
+      parameters:
+      - name: exportId
+        in: path
+        required: true
+        schema:
+          type: string
+      - *id006
+      - *id007
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: "Unknown export id (also for another user\u2019s id)"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '410':
+          description: EXPORT_EXPIRED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+components:
+  securitySchemes:
+    cognito:
+      type: oauth2
+      description: Cognito user pool, authorization-code flow with PKCE (S256), public client without secret. Send the **access** token, never
+        the ID token.
+      flows:
+        authorizationCode:
+          authorizationUrl: https://REPLACE.auth.ap-south-1.amazoncognito.com/oauth2/authorize
+          tokenUrl: https://REPLACE.auth.ap-south-1.amazoncognito.com/oauth2/token
+          scopes:
+            monlume/read: Read own data
+            monlume/write: Write own data and manage the account
+  responses:
+    BadRequest:
+      description: Malformed or invalid request (BAD_REQUEST, VALIDATION_FAILED, UNSUPPORTED_SCHEMA_VERSION, INVALID_CURSOR)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unauthenticated:
+      description: Missing/invalid token context (UNAUTHENTICATED)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Forbidden:
+      description: INSUFFICIENT_SCOPE, REAUTH_REQUIRED, ACCOUNT_FROZEN or ACCOUNT_DELETED
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    TooLarge:
+      description: Body over 128 KiB (PAYLOAD_TOO_LARGE)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    UnsupportedMedia:
+      description: Content-Type must be application/json (UNSUPPORTED_MEDIA_TYPE)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    RateLimited:
+      description: Per-subject rate limit (RATE_LIMITED). Retry with backoff.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotImplemented:
+      description: Not implemented (NOT_IMPLEMENTED)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+  schemas:
+    Health:
+      type: object
+      required:
+      - status
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          const: ok
+    ErrorResponse:
+      type: object
+      required:
+      - error
+      properties:
+        error:
+          type: object
+          required:
+          - code
+          - message
+          - requestId
+          properties:
+            code:
+              type: string
+              enum:
+              - BAD_REQUEST
+              - VALIDATION_FAILED
+              - UNSUPPORTED_MEDIA_TYPE
+              - PAYLOAD_TOO_LARGE
+              - UNSUPPORTED_SCHEMA_VERSION
+              - UNAUTHENTICATED
+              - FORBIDDEN
+              - INSUFFICIENT_SCOPE
+              - REAUTH_REQUIRED
+              - ACCOUNT_FROZEN
+              - ACCOUNT_DELETED
+              - NOT_FOUND
+              - VERSION_CONFLICT
+              - INVALID_CURSOR
+              - RESYNC_REQUIRED
+              - SYNC_NOT_ENABLED
+              - CONSENT_VERSION_MISMATCH
+              - WIPE_IN_PROGRESS
+              - EXPORT_EXPIRED
+              - RATE_LIMITED
+              - NOT_IMPLEMENTED
+              - INTERNAL
+            message:
+              type: string
+            requestId:
+              type: string
+            issues:
+              type: array
+              description: Field paths and rule codes only; submitted values are never echoed.
+              items:
+                type: object
+                required:
+                - path
+                - code
+                properties:
+                  path:
+                    type: string
+                  code:
+                    type: string
+            supportedSchemaVersions:
+              type: array
+              items:
+                type: integer
+            requiredConsentVersion:
+              type: integer
+            snapshotPath:
+              type: string
+    MinorAmount:
+      type: string
+      description: Signed integer minor units as a decimal string, |value| <= 100000000000000 (the iOS Money.maxInputPaise).
+      pattern: ^-?(0|[1-9][0-9]{0,13}|100000000000000)$
+      examples:
+      - '28500000'
+    MinorNonNegative:
+      type: string
+      description: "Integer minor units \u2265 0."
+      pattern: ^(0|[1-9][0-9]{0,13}|100000000000000)$
+    MinorPositive:
+      type: string
+      description: Integer minor units > 0.
+      pattern: ^([1-9][0-9]{0,13}|100000000000000)$
+    Currency:
+      type: string
+      enum:
+      - INR
+      - USD
+      - EUR
+      - GBP
+    Timestamp:
+      type: string
+      format: date-time
+      description: UTC
+      ends with Z: null
+    Me:
+      type: object
+      required:
+      - user
+      - sync
+      - capabilities
+      - schemaVersion
+      - supportedSchemaVersions
+      - limits
+      properties:
+        user:
+          type: object
+          required:
+          - userId
+          - status
+          - createdAt
+          properties:
+            userId:
+              type: string
+              description: Opaque stable id
+            status:
+              type: string
+              enum:
+              - active
+              - deletion_pending
+              - deleted
+            createdAt:
+              $ref: '#/components/schemas/Timestamp'
+        capabilities:
+          type: object
+          additionalProperties:
+            type: boolean
+        schemaVersion:
+          type: integer
+        supportedSchemaVersions:
+          type: array
+          items:
+            type: integer
+        limits:
+          type: object
+          required:
+          - maxMutationsPerBatch
+          - maxRequestBytes
+          - maxPageSize
+          - maxRecords
+          properties:
+            maxMutationsPerBatch:
+              type: integer
+            maxRequestBytes:
+              type: integer
+            maxPageSize:
+              type: integer
+            maxRecords:
+              type: integer
+        sync:
+          $ref: '#/components/schemas/SyncStatus'
+    PushRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - schemaVersion
+      - mutations
+      properties:
+        schemaVersion:
+          type: integer
+          const: 1
+        mutations:
+          type: array
+          minItems: 1
+          maxItems: 25
+          items:
+            $ref: '#/components/schemas/Mutation'
+    ServerRecord:
+      type: object
+      required:
+      - kind
+      - recordId
+      - version
+      - deleted
+      - data
+      - revision
+      - updatedAt
+      properties:
+        kind:
+          $ref: '#/components/schemas/RecordKind'
+        recordId:
+          type: string
+        version:
+          type: integer
+        deleted:
+          type: boolean
+        data:
+          type:
+          - object
+          - 'null'
+        revision:
+          type: integer
+        updatedAt:
+          $ref: '#/components/schemas/Timestamp'
+    MutationResult:
+      type: object
+      required:
+      - mutationId
+      - status
+      properties:
+        mutationId:
+          type:
+          - string
+          - 'null'
+          description: Null only if the submitted mutationId was itself invalid.
+        status:
+          type: string
+          enum:
+          - accepted
+          - duplicate
+          - conflict
+          - invalid
+        kind:
+          $ref: '#/components/schemas/RecordKind'
+        recordId:
+          type: string
+        version:
+          type: integer
+        revision:
+          type: integer
+        error:
+          type: object
+          required:
+          - code
+          - message
+          properties:
+            code:
+              type: string
+              description: INVALID_MUTATION, INVALID_DATA, DATA_REQUIRED, DATA_NOT_ALLOWED, NOT_FOUND, REFERENCE_NOT_FOUND, CURRENCY_MISMATCH,
+                QUOTA_EXCEEDED, IDEMPOTENCY_KEY_REUSED, ACCOUNT_INACTIVE, VERSION_CONFLICT, RECORD_DELETED, CONTENTION
+            message:
+              type: string
+            issues:
+              type: array
+              items:
+                type: object
+                required:
+                - path
+                - code
+                properties:
+                  path:
+                    type: string
+                  code:
+                    type: string
+        serverRecord:
+          $ref: '#/components/schemas/ServerRecord'
+    PushResponse:
+      type: object
+      required:
+      - schemaVersion
+      - results
+      - highWaterRevision
+      - epoch
+      properties:
+        schemaVersion:
+          type: integer
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/MutationResult'
+        highWaterRevision:
+          type: integer
+          minimum: 0
+        epoch:
+          type: integer
+    Change:
+      type: object
+      required:
+      - revision
+      - kind
+      - recordId
+      - version
+      - operation
+      - data
+      - updatedAt
+      - schemaVersion
+      properties:
+        revision:
+          type: integer
+          minimum: 1
+        kind:
+          $ref: '#/components/schemas/RecordKind'
+        recordId:
+          type: string
+        version:
+          type: integer
+        operation:
+          type: string
+          enum:
+          - upsert
+          - delete
+        data:
+          type:
+          - object
+          - 'null'
+          description: Null for tombstones.
+        updatedAt:
+          $ref: '#/components/schemas/Timestamp'
+        schemaVersion:
+          type: integer
+    PullResponse:
+      type: object
+      required:
+      - changes
+      - nextCursor
+      - hasMore
+      - highWaterRevision
+      - epoch
+      properties:
+        changes:
+          type: array
+          items:
+            $ref: '#/components/schemas/Change'
+        nextCursor:
+          type: string
+          description: Opaque signed cursor. Persist after applying the page.
+        hasMore:
+          type: boolean
+        highWaterRevision:
+          type: integer
+          minimum: 0
+        epoch:
+          type: integer
+    Warning:
+      type: object
+      required:
+      - code
+      - message
+      - recordIds
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        recordIds:
+          type: array
+          items:
+            type: string
+    Overview:
+      type: object
+      required:
+      - schemaVersion
+      - generatedAt
+      - reportingCurrency
+      - coverage
+      - cash
+      - cards
+      - loans
+      - investments
+      - netWorth
+      properties:
+        schemaVersion:
+          type: integer
+        generatedAt:
+          $ref: '#/components/schemas/Timestamp'
+        reportingCurrency:
+          $ref: '#/components/schemas/Currency'
+        coverage:
+          type: object
+          required:
+          - complete
+          - warnings
+          properties:
+            complete:
+              type: boolean
+            warnings:
+              type: array
+              items:
+                $ref: '#/components/schemas/Warning'
+        cash:
+          type: object
+          required:
+          - totalMinor
+          - complete
+          - accounts
+          - sources
+          properties:
+            totalMinor:
+              $ref: '#/components/schemas/MinorAmount'
+            complete:
+              type: boolean
+            sources:
+              type: array
+              items:
+                type: string
+            accounts:
+              type: array
+              items:
+                type: object
+                required:
+                - accountId
+                - balanceMinor
+                - balanceType
+                - asOf
+                - provenance
+                - snapshotId
+                properties:
+                  accountId:
+                    $ref: '#/components/schemas/OpaqueId'
+                  balanceMinor:
+                    type:
+                    - string
+                    - 'null'
+                  balanceType:
+                    type:
+                    - string
+                    - 'null'
+                  asOf:
+                    type:
+                    - string
+                    - 'null'
+                  snapshotId:
+                    type:
+                    - string
+                    - 'null'
+                  provenance:
+                    type:
+                    - string
+                    - 'null'
+        cards:
+          type: object
+          required:
+          - knownExposureMinor
+          - complete
+          - items
+          - limitGroups
+          properties:
+            knownExposureMinor:
+              $ref: '#/components/schemas/MinorAmount'
+            complete:
+              type: boolean
+            items:
+              type: array
+              items:
+                type: object
+                required:
+                - cardId
+                - exposureMinor
+                - knownPartMinor
+                - complete
+                - missingComponents
+                - pendingMinor
+                - creditLimitMinor
+                - issuerStatedOutstandingMinor
+                - estimatedUtilizationBps
+                - issuerUtilizationBps
+                - snapshotId
+                - issuerMinusEstimateMinor
+                - issuerReconciliation
+                properties:
+                  cardId:
+                    $ref: '#/components/schemas/OpaqueId'
+                  exposureMinor:
+                    type:
+                    - string
+                    - 'null'
+                    description: Null when any component is unknown.
+                  knownPartMinor:
+                    $ref: '#/components/schemas/MinorAmount'
+                  complete:
+                    type: boolean
+                  missingComponents:
+                    type: array
+                    items:
+                      type: string
+                      enum:
+                      - remainingBilled
+                      - postedUnbilled
+                      - futureEmiPrincipal
+                  pendingMinor:
+                    type:
+                    - string
+                    - 'null'
+                  creditLimitMinor:
+                    type:
+                    - string
+                    - 'null'
+                  issuerStatedOutstandingMinor:
+                    type:
+                    - string
+                    - 'null'
+                  estimatedUtilizationBps:
+                    type:
+                    - string
+                    - 'null'
+                    description: Our estimate
+                    basis points.: null
+                  issuerUtilizationBps:
+                    type:
+                    - string
+                    - 'null'
+                    description: From issuer-stated outstanding; semantics may differ.
+                  snapshotId:
+                    type:
+                    - string
+                    - 'null'
+                  issuerMinusEstimateMinor:
+                    type:
+                    - string
+                    - 'null'
+                  issuerReconciliation:
+                    type: string
+                    enum:
+                    - matches
+                    - differs
+                    - unavailable
+            limitGroups:
+              type: array
+              items:
+                type: object
+                required:
+                - groupId
+                - cardIds
+                - creditLimitMinor
+                - exposureMinor
+                - complete
+                - estimatedUtilizationBps
+                - mixedCurrency
+                properties:
+                  groupId:
+                    type: string
+                  cardIds:
+                    type: array
+                    items:
+                      type: string
+                  creditLimitMinor:
+                    type:
+                    - string
+                    - 'null'
+                  exposureMinor:
+                    type:
+                    - string
+                    - 'null'
+                  complete:
+                    type: boolean
+                  estimatedUtilizationBps:
+                    type:
+                    - string
+                    - 'null'
+                  mixedCurrency:
+                    type: boolean
+        loans:
+          type: object
+          required:
+          - nonCardOutstandingMinor
+          - cardLinkedCount
+          - nonCardCount
+          properties:
+            nonCardOutstandingMinor:
+              $ref: '#/components/schemas/MinorAmount'
+            cardLinkedCount:
+              type: integer
+            nonCardCount:
+              type: integer
+        investments:
+          type: object
+          required:
+          - totalValueMinor
+          - complete
+          - items
+          properties:
+            totalValueMinor:
+              $ref: '#/components/schemas/MinorAmount'
+            complete:
+              type: boolean
+            items:
+              type: array
+              items:
+                type: object
+                required:
+                - holdingId
+                - valueMinor
+                - asOf
+                - valuationId
+                - absoluteReturnBps
+                - xirrBps
+                - xirrNote
+                properties:
+                  holdingId:
+                    type: string
+                  valueMinor:
+                    type:
+                    - string
+                    - 'null'
+                  asOf:
+                    type:
+                    - string
+                    - 'null'
+                  valuationId:
+                    type:
+                    - string
+                    - 'null'
+                  absoluteReturnBps:
+                    type:
+                    - string
+                    - 'null'
+                    description: Simple absolute return
+                    not annualised.: null
+                  xirrBps:
+                    type:
+                    - string
+                    - 'null'
+                    description: Annualised; only with complete dated flows.
+                  xirrNote:
+                    type: string
+        netWorth:
+          type: object
+          required:
+          - assetsMinor
+          - liabilitiesMinor
+          - netWorthMinor
+          - isTrueTotal
+          properties:
+            assetsMinor:
+              $ref: '#/components/schemas/MinorAmount'
+            liabilitiesMinor:
+              $ref: '#/components/schemas/MinorAmount'
+            netWorthMinor:
+              $ref: '#/components/schemas/MinorAmount'
+            isTrueTotal:
+              type: boolean
+              description: False means a known-items figure; read coverage.warnings.
+    ChargesAudit:
+      type: object
+      required:
+      - schemaVersion
+      - cardId
+      - from
+      - to
+      - currency
+      - interestMinor
+      - feesMinor
+      - taxesMinor
+      - grossChargesMinor
+      - verifiedReversalsMinor
+      - netChargesMinor
+      - confirmedPaidMinor
+      - billedNotConfirmedPaidMinor
+      - references
+      - warnings
+      properties:
+        schemaVersion:
+          type: integer
+        cardId:
+          type:
+          - string
+          - 'null'
+        from:
+          type: string
+          format: date
+        to:
+          type: string
+          format: date
+        currency:
+          $ref: '#/components/schemas/Currency'
+        interestMinor:
+          $ref: '#/components/schemas/MinorAmount'
+        feesMinor:
+          $ref: '#/components/schemas/MinorAmount'
+        taxesMinor:
+          $ref: '#/components/schemas/MinorAmount'
+        grossChargesMinor:
+          $ref: '#/components/schemas/MinorAmount'
+        verifiedReversalsMinor:
+          $ref: '#/components/schemas/MinorAmount'
+        netChargesMinor:
+          $ref: '#/components/schemas/MinorAmount'
+        confirmedPaidMinor:
+          $ref: '#/components/schemas/MinorAmount'
+        billedNotConfirmedPaidMinor:
+          $ref: '#/components/schemas/MinorAmount'
+        references:
+          type: object
+          required:
+          - charges
+          - reversals
+          - unverifiedReversals
+          properties:
+            charges:
+              type: array
+              items:
+                type: string
+            reversals:
+              type: array
+              items:
+                type: string
+            unverifiedReversals:
+              type: array
+              items:
+                type: string
+        warnings:
+          type: array
+          items:
+            type: object
+            required:
+            - code
+            - recordIds
+            properties:
+              code:
+                type: string
+                enum:
+                - REVERSAL_LINK_BROKEN
+                - REVERSAL_UNVERIFIED
+                - REVERSAL_LINK_INVALID_TARGET
+                - REVERSAL_EXCEEDS_CHARGE
+                - REVERSAL_UNLINKED
+                - POSSIBLE_DUPLICATE_CHARGE
+                - NET_CHARGES_NEGATIVE
+              recordIds:
+                type: array
+                items:
+                  type: string
+    OpaqueId:
+      type: string
+      pattern: ^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$
+      description: Client-chosen opaque id (iOS uses strings like "stmt-aurora-202610"; UUIDs also fit).
+    Provenance:
+      type: string
+      enum:
+      - demo
+      - verified
+      - manual
+      - estimated
+      - unknown
+      description: Same values as the iOS Provenance enum. "demo" is fictional data and is rejected by every non-local stage.
+    SyncStatus:
+      type: object
+      required:
+      - state
+      - consentVersion
+      - consentUpdatedAt
+      - epoch
+      - wipePending
+      properties:
+        state:
+          type: string
+          enum:
+          - not_enrolled
+          - enabled
+          - disabled
+        consentVersion:
+          type:
+          - integer
+          - 'null'
+        consentUpdatedAt:
+          type:
+          - string
+          - 'null'
+        epoch:
+          type: integer
+        wipePending:
+          type: boolean
+        requiredConsentVersion:
+          type: integer
+    Charges:
+      type: object
+      required:
+      - interestMinor
+      - feesMinor
+      - taxesMinor
+      - reversalsMinor
+      - netMinor
+      properties:
+        interestMinor: &id008
+          $ref: '#/components/schemas/MinorAmount'
+        feesMinor: *id008
+        taxesMinor: *id008
+        reversalsMinor: *id008
+        netMinor: *id008
+    ReconciliationResult:
+      type: object
+      required:
+      - statementId
+      - cardId
+      - status
+      - computedClosingMinor
+      - printedClosingMinor
+      - differenceMinor
+      - openingDifferenceMinor
+      - missingMonthsBefore
+      - gapDifferenceMinor
+      - estimatedLineCount
+      - issues
+      - totals
+      properties:
+        statementId:
+          type: string
+        cardId:
+          type: string
+        status:
+          type: string
+          enum:
+          - reconciled
+          - mismatch
+          - missingStatement
+          - continuityBreak
+          - estimated
+        computedClosingMinor: *id008
+        printedClosingMinor: *id008
+        differenceMinor: *id008
+        openingDifferenceMinor:
+          type:
+          - string
+          - 'null'
+        missingMonthsBefore:
+          type: integer
+        gapDifferenceMinor:
+          type:
+          - string
+          - 'null'
+        estimatedLineCount:
+          type: integer
+        issues:
+          type: array
+          items:
+            type: string
+            enum:
+            - CLOSING_DIFFERENCE
+            - MISSING_STATEMENT
+            - OPENING_DIFFERENCE
+            - ESTIMATED_LINES
+        totals:
+          type: object
+          additionalProperties: *id008
+    Reconciliation:
+      type: object
+      required:
+      - schemaVersion
+      - results
+      properties:
+        schemaVersion:
+          type: integer
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReconciliationResult'
+    CostOfCredit:
+      type: object
+      required:
+      - schemaVersion
+      - currency
+      - excludedCurrencies
+      - charges
+      - confirmedPaymentsMinor
+      - outstandingMinor
+      - futureEmiPrincipalMinor
+      - futureEmiPrincipalComplete
+      - futureEmiPrincipalCompleteness
+      - purchasesMinor
+      - byCard
+      - byCategory
+      - byBucket
+      - duplicatesExcluded
+      - statementCount
+      - needsReviewCount
+      - missingStatementCount
+      - estimatedLineCount
+      properties:
+        schemaVersion:
+          type: integer
+        currency:
+          $ref: '#/components/schemas/Currency'
+        excludedCurrencies:
+          type: array
+          items:
+            $ref: '#/components/schemas/Currency'
+        charges:
+          $ref: '#/components/schemas/Charges'
+        confirmedPaymentsMinor: *id008
+        outstandingMinor: *id008
+        futureEmiPrincipalMinor: *id008
+        futureEmiPrincipalComplete:
+          type: boolean
+          description: False when some card in scope has no known future EMI principal; the sum then covers known cards only.
+        futureEmiPrincipalCompleteness:
+          type: object
+          required:
+          - knownCards
+          - unknownCards
+          properties:
+            knownCards:
+              type: integer
+            unknownCards:
+              type: integer
+        purchasesMinor: *id008
+        byCard:
+          type: array
+          items:
+            allOf:
+            - $ref: '#/components/schemas/Charges'
+            - type: object
+              required:
+              - cardId
+              properties:
+                cardId:
+                  type: string
+        byCategory:
+          type: array
+          items:
+            type: object
+            required:
+            - category
+            - amountMinor
+            - count
+            properties:
+              category:
+                type: string
+              amountMinor: *id008
+              count:
+                type: integer
+        byBucket:
+          type: array
+          items:
+            allOf:
+            - $ref: '#/components/schemas/Charges'
+            - type: object
+              required:
+              - start
+              properties:
+                start:
+                  type: string
+                  format: date
+        duplicatesExcluded:
+          type: integer
+        statementCount:
+          type: integer
+        needsReviewCount:
+          type: integer
+        missingStatementCount:
+          type: integer
+        estimatedLineCount:
+          type: integer
+    ConsentRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - state
+      - consentVersion
+      properties:
+        state:
+          type: string
+          enum:
+          - enabled
+          - disabled
+        consentVersion:
+          type: integer
+          minimum: 1
+    ConsentResponse:
+      type: object
+      required:
+      - sync
+      properties:
+        sync:
+          $ref: '#/components/schemas/SyncStatus'
+    WipeResponse:
+      type: object
+      required:
+      - status
+      - syncDisabled
+      - message
+      properties:
+        status:
+          const: wipe_pending
+        syncDisabled:
+          type: boolean
+        message:
+          type: string
+    DeleteAccountResponse:
+      type: object
+      required:
+      - status
+      - accessFrozen
+      - message
+      properties:
+        status:
+          const: deletion_pending
+        accessFrozen:
+          type: boolean
+        message:
+          type: string
+    ExportCreated:
+      type: object
+      required:
+      - exportId
+      - createdAt
+      - expiresAt
+      - revisionAtCreation
+      - recordCount
+      - schemaVersion
+      - status
+      - downloadPath
+      properties:
+        exportId:
+          type: string
+        createdAt:
+          type: string
+        expiresAt:
+          type: string
+        revisionAtCreation:
+          type: integer
+        recordCount:
+          type: integer
+        schemaVersion:
+          type: integer
+        status:
+          const: ready
+        downloadPath:
+          type: string
+    ExportPage:
+      type: object
+      required:
+      - manifest
+      - records
+      - nextCursor
+      - hasMore
+      properties:
+        manifest:
+          type: object
+          required:
+          - exportId
+          - createdAt
+          - expiresAt
+          - schemaVersion
+          - revisionAtCreation
+          - recordCount
+          - currentRevision
+          - consistency
+          - account
+          - sync
+          properties:
+            exportId:
+              type: string
+            createdAt:
+              type: string
+            expiresAt:
+              type: string
+            schemaVersion:
+              type: integer
+            revisionAtCreation:
+              type: integer
+            recordCount:
+              type: integer
+            currentRevision:
+              type: integer
+            consistency:
+              const: live
+            account:
+              type: object
+            sync:
+              type: object
+        records:
+          type: array
+          items:
+            type: object
+            required:
+            - kind
+            - recordId
+            - version
+            - schemaVersion
+            - data
+            - createdAt
+            - updatedAt
+            properties:
+              kind:
+                $ref: '#/components/schemas/RecordKind'
+              recordId:
+                type: string
+              version:
+                type: integer
+              schemaVersion:
+                type: integer
+              data:
+                type: object
+              createdAt:
+                type: string
+              updatedAt:
+                type: string
+        nextCursor:
+          type:
+          - string
+          - 'null'
+        hasMore:
+          type: boolean
+    SnapshotPage:
+      type: object
+      required:
+      - epoch
+      - snapshotRevision
+      - records
+      - nextCursor
+      - hasMore
+      - resumeCursor
+      properties:
+        epoch:
+          type: integer
+        snapshotRevision:
+          type: integer
+        records:
+          type: array
+          items:
+            type: object
+            required:
+            - kind
+            - recordId
+            - version
+            - schemaVersion
+            - data
+            - updatedAt
+            properties:
+              kind:
+                $ref: '#/components/schemas/RecordKind'
+              recordId:
+                type: string
+              version:
+                type: integer
+              schemaVersion:
+                type: integer
+              data:
+                type: object
+              updatedAt:
+                type: string
+        nextCursor:
+          type:
+          - string
+          - 'null'
+        hasMore:
+          type: boolean
+        resumeCursor:
+          type:
+          - string
+          - 'null'
+          description: 'On the last page: pass to GET /v1/sync/pull to continue incrementally.'

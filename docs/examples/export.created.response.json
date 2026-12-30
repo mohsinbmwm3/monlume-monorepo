@@ -1,0 +1,10 @@
+{
+  "exportId": "exp-0001",
+  "createdAt": "2026-12-30T12:00:00.000Z",
+  "expiresAt": "2026-12-31T12:00:00.000Z",
+  "revisionAtCreation": 18,
+  "recordCount": 18,
+  "schemaVersion": 1,
+  "status": "ready",
+  "downloadPath": "/v1/account/export/exp-0001"
+}

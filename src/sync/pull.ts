@@ -1,6 +1,8 @@
 import { ApiError } from '../api/errors.js';
 import { decodeCursor, encodeCursor } from '../security/cursor.js';
 import type { Repository } from '../repositories/types.js';
+import { upgradeData } from './migrations.js';
+import { SCHEMA_VERSION } from './schemas.js';
 
 export interface PullResponse {
   changes: {
@@ -8,6 +10,7 @@ export interface PullResponse {
     kind: string;
     recordId: string;
     version: number;
+    schemaVersion: number;
     operation: 'upsert' | 'delete';
     data: Record<string, unknown> | null;
     updatedAt: string;
@@ -15,6 +18,7 @@ export interface PullResponse {
   nextCursor: string;
   hasMore: boolean;
   highWaterRevision: number;
+  epoch: number;
 }
 
 /**
@@ -29,10 +33,12 @@ export async function pullChanges(
   cursor: string | undefined,
   limit: number,
 ): Promise<PullResponse> {
-  const after = cursor === undefined ? 0 : decodeCursor(key, subject, cursor);
+  const decoded = cursor === undefined ? null : decodeCursor(key, subject, cursor);
   const meta = await repo.getMeta(subject);
   if (!meta) throw new ApiError(404, 'NOT_FOUND', 'Resource not found');
-  if (after < meta.minRetainedRevision) throw new ApiError(410, 'RESYNC_REQUIRED', 'Cursor is older than retained history; perform a full resync');
+  if (decoded !== null && decoded.epoch !== meta.epoch) throw new ApiError(410, 'RESYNC_REQUIRED', 'Cloud data was reset; perform a full resync');
+  const after = decoded?.revision ?? 0;
+  if (after < meta.minRetainedRevision) throw new ApiError(410, 'RESYNC_REQUIRED', 'History before this point is no longer retained; rebuild from GET /v1/sync/snapshot', { snapshotPath: '/v1/sync/snapshot' });
   if (after > meta.revision) throw new ApiError(410, 'RESYNC_REQUIRED', 'Cursor is ahead of server state; perform a full resync');
 
   const rows = await repo.queryChanges(subject, after, limit + 1);
@@ -40,9 +46,10 @@ export async function pullChanges(
   const page = rows.slice(0, limit);
   const last = page.length > 0 ? page[page.length - 1]!.revision : after;
   return {
-    changes: page.map((c) => ({ revision: c.revision, kind: c.kind, recordId: c.recordId, version: c.version, operation: c.operation, data: c.data, updatedAt: c.updatedAt })),
-    nextCursor: encodeCursor(key, subject, last),
+    changes: page.map((c) => ({ revision: c.revision, kind: c.kind, recordId: c.recordId, version: c.version, schemaVersion: SCHEMA_VERSION, operation: c.operation, data: upgradeData(c.kind, c.schemaVersion, c.data), updatedAt: c.updatedAt })),
+    nextCursor: encodeCursor(key, subject, meta.epoch, last),
     hasMore,
     highWaterRevision: Math.max(meta.revision, last),
+    epoch: meta.epoch,
   };
 }

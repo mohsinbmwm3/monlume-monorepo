@@ -1,0 +1,226 @@
+{
+  "reconciliation": {
+    "stmt-aurora-202610": {
+      "status": "reconciled",
+      "computedClosingMinor": 7558000,
+      "printedClosingMinor": 7558000,
+      "differenceMinor": 0,
+      "openingDifferenceMinor": null,
+      "missingMonthsBefore": 0,
+      "gapDifferenceMinor": null,
+      "estimatedLineCount": 0
+    },
+    "stmt-aurora-202611": {
+      "status": "reconciled",
+      "computedClosingMinor": 9136000,
+      "printedClosingMinor": 9136000,
+      "differenceMinor": 0,
+      "openingDifferenceMinor": 0,
+      "missingMonthsBefore": 0,
+      "gapDifferenceMinor": null,
+      "estimatedLineCount": 0
+    },
+    "stmt-aurora-202612": {
+      "status": "reconciled",
+      "computedClosingMinor": 11000000,
+      "printedClosingMinor": 11000000,
+      "differenceMinor": 0,
+      "openingDifferenceMinor": 0,
+      "missingMonthsBefore": 0,
+      "gapDifferenceMinor": null,
+      "estimatedLineCount": 0
+    },
+    "stmt-atlas-202610": {
+      "status": "reconciled",
+      "computedClosingMinor": 3240000,
+      "printedClosingMinor": 3240000,
+      "differenceMinor": 0,
+      "openingDifferenceMinor": null,
+      "missingMonthsBefore": 0,
+      "gapDifferenceMinor": null,
+      "estimatedLineCount": 0
+    },
+    "stmt-atlas-202612": {
+      "status": "missingStatement",
+      "computedClosingMinor": 4200000,
+      "printedClosingMinor": 4200000,
+      "differenceMinor": 0,
+      "openingDifferenceMinor": null,
+      "missingMonthsBefore": 1,
+      "gapDifferenceMinor": 730000,
+      "estimatedLineCount": 0
+    },
+    "stmt-horizon-202610": {
+      "status": "reconciled",
+      "computedClosingMinor": -391300,
+      "printedClosingMinor": -391300,
+      "differenceMinor": 0,
+      "openingDifferenceMinor": null,
+      "missingMonthsBefore": 0,
+      "gapDifferenceMinor": null,
+      "estimatedLineCount": 0
+    },
+    "stmt-horizon-202611": {
+      "status": "reconciled",
+      "computedClosingMinor": -442000,
+      "printedClosingMinor": -442000,
+      "differenceMinor": 0,
+      "openingDifferenceMinor": 0,
+      "missingMonthsBefore": 0,
+      "gapDifferenceMinor": null,
+      "estimatedLineCount": 0
+    },
+    "stmt-horizon-202612": {
+      "status": "reconciled",
+      "computedClosingMinor": 3800000,
+      "printedClosingMinor": 3800000,
+      "differenceMinor": 0,
+      "openingDifferenceMinor": 0,
+      "missingMonthsBefore": 0,
+      "gapDifferenceMinor": null,
+      "estimatedLineCount": 0
+    },
+    "stmt-orbit-202610": {
+      "status": "estimated",
+      "computedClosingMinor": 6342000,
+      "printedClosingMinor": 6342000,
+      "differenceMinor": 0,
+      "openingDifferenceMinor": null,
+      "missingMonthsBefore": 0,
+      "gapDifferenceMinor": null,
+      "estimatedLineCount": 1
+    },
+    "stmt-orbit-202611": {
+      "status": "mismatch",
+      "computedClosingMinor": 4240000,
+      "printedClosingMinor": 4390000,
+      "differenceMinor": 150000,
+      "openingDifferenceMinor": 0,
+      "missingMonthsBefore": 0,
+      "gapDifferenceMinor": null,
+      "estimatedLineCount": 0
+    },
+    "stmt-orbit-202612": {
+      "status": "reconciled",
+      "computedClosingMinor": 4490000,
+      "printedClosingMinor": 4490000,
+      "differenceMinor": 0,
+      "openingDifferenceMinor": 0,
+      "missingMonthsBefore": 0,
+      "gapDifferenceMinor": null,
+      "estimatedLineCount": 0
+    }
+  },
+  "lifetime": {
+    "interestMinor": 4899000,
+    "feesMinor": 1094000,
+    "taxesMinor": 889800,
+    "reversalsMinor": 114000,
+    "netMinor": 6768800,
+    "confirmedPaymentsMinor": 36000000,
+    "purchasesMinor": 39160000,
+    "duplicatesExcluded": 0,
+    "byCategoryMinor": {
+      "annualFee": 250000,
+      "emiProcessingFee": 680000,
+      "financeInterest": 4899000,
+      "forexMarkup": 64000,
+      "gst": 889800,
+      "lateFee": 100000,
+      "reversal": 114000
+    },
+    "byCardNetMinor": {
+      "card-atlas": 420000,
+      "card-aurora": 2422500,
+      "card-horizon": 2678300,
+      "card-orbit": 1248000
+    }
+  },
+  "dec2026": {
+    "interestMinor": 1784000,
+    "feesMinor": 680000,
+    "taxesMinor": 496000,
+    "reversalsMinor": 114000,
+    "netMinor": 2846000,
+    "confirmedPaymentsMinor": 9500000,
+    "purchasesMinor": 15910000,
+    "duplicatesExcluded": 0,
+    "byCategoryMinor": {
+      "emiProcessingFee": 680000,
+      "financeInterest": 1784000,
+      "gst": 496000,
+      "reversal": 114000
+    },
+    "byCardNetMinor": {
+      "card-atlas": 230000,
+      "card-aurora": 1064000,
+      "card-horizon": 1162000,
+      "card-orbit": 390000
+    }
+  },
+  "nov2026": {
+    "interestMinor": 1505000,
+    "feesMinor": 100000,
+    "taxesMinor": 220300,
+    "reversalsMinor": 0,
+    "netMinor": 1825300,
+    "confirmedPaymentsMinor": 13500000,
+    "purchasesMinor": 9000000,
+    "duplicatesExcluded": 0,
+    "byCategoryMinor": {
+      "financeInterest": 1505000,
+      "gst": 220300,
+      "lateFee": 100000
+    },
+    "byCardNetMinor": {
+      "card-aurora": 578000,
+      "card-horizon": 749300,
+      "card-orbit": 498000
+    }
+  },
+  "q4_2026": {
+    "interestMinor": 4899000,
+    "feesMinor": 1094000,
+    "taxesMinor": 889800,
+    "reversalsMinor": 114000,
+    "netMinor": 6768800,
+    "confirmedPaymentsMinor": 36000000,
+    "purchasesMinor": 39160000,
+    "duplicatesExcluded": 0,
+    "byCategoryMinor": {
+      "annualFee": 250000,
+      "emiProcessingFee": 680000,
+      "financeInterest": 4899000,
+      "forexMarkup": 64000,
+      "gst": 889800,
+      "lateFee": 100000,
+      "reversal": 114000
+    },
+    "byCardNetMinor": {
+      "card-atlas": 420000,
+      "card-aurora": 2422500,
+      "card-horizon": 2678300,
+      "card-orbit": 1248000
+    }
+  },
+  "aurora_lifetime": {
+    "interestMinor": 1444000,
+    "feesMinor": 614000,
+    "taxesMinor": 364500,
+    "reversalsMinor": 0,
+    "netMinor": 2422500,
+    "confirmedPaymentsMinor": 12500000,
+    "purchasesMinor": 22500000,
+    "duplicatesExcluded": 0,
+    "byCategoryMinor": {
+      "annualFee": 250000,
+      "emiProcessingFee": 300000,
+      "financeInterest": 1444000,
+      "forexMarkup": 64000,
+      "gst": 364500
+    },
+    "byCardNetMinor": {
+      "card-aurora": 2422500
+    }
+  }
+}

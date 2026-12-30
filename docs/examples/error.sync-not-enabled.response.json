@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "SYNC_NOT_ENABLED",
+    "message": "Cloud sync is not enabled; the app works fully on-device without it",
+    "requestId": "local-req"
+  }
+}

@@ -5,9 +5,12 @@
 export const SUPPORTED_CURRENCIES = ['INR', 'USD', 'EUR', 'GBP'] as const;
 export type Currency = (typeof SUPPORTED_CURRENCIES)[number];
 
-/** Bound: 10^16 minor units (~10^14 rupees) – far beyond realistic, small enough to be safe. */
-export const MINOR_MAX = 9_999_999_999_999_999n;
-export const MINOR_PATTERN = /^-?(0|[1-9][0-9]{0,15})$/;
+/**
+ * Bound: 10^14 minor units, identical to the iOS `Money.maxInputPaise`. Keeps any sum of 5,000
+ * records (<= 5x10^17) far below the int64 range used by iOS (9.2x10^18) and Android (Long).
+ */
+export const MINOR_MAX = 100_000_000_000_000n;
+export const MINOR_PATTERN = /^-?(0|[1-9][0-9]{0,13}|100000000000000)$/;
 
 export class MoneyError extends Error {}
 

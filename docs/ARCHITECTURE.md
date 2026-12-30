@@ -11,18 +11,19 @@ Clients → API Gateway **HTTP API** (Cognito JWT authorizer, per-route scopes, 
 - **Pull**: strongly consistent ordered query on the base table (`CHG#<revision>`), opaque HMAC cursor bound to tenant and revision. Cursor outside retained history, or ahead of the server, returns 410 `RESYNC_REQUIRED`. History is preserved (no compaction yet); per-tenant record quota 5000.
 - **Partial success**: each mutation is evaluated independently, in order. Only accepted mutations are stored for idempotency (conflict/invalid are re-evaluated on retry). Contention retries are bounded (6); then `CONTENTION` (retry the same mutation).
 - **Derived data** (`/v1/overview`, `/v1/audit/charges`) are pure functions over synced records with source ids; they are never user-editable.
-- **Lifecycle**: `DELETE /v1/account` needs `monlume/write` plus `auth_time` ≤ 5 minutes; it freezes access immediately (status check on every request) and a deleted marker prevents revival by a stale token. `purgeAccount` exists and is tested against the in-memory and mocked DynamoDB repositories, but is **not yet wired to a worker/job**. Export is 501.
+- **Lifecycle**: `DELETE /v1/account` needs `monlume/write` plus `auth_time` ≤ 5 minutes; it freezes access immediately (status check on every request) and a deleted marker prevents revival by a stale token. A scheduled purge Lambda (`src/purge-handler.ts`, every 15 minutes) executes account purges and cloud wipes with retries. Export is implemented as paged live reads. Cloud sync is opt-in (`not_enrolled` until consent).
 - **Boundaries for later work** (interfaces only, not implemented): `FinancialDataSource`, `StatementParser`, `InsightProvider`.
 
 ## Implemented vs planned
 | Area | State |
 | --- | --- |
-| /health, /v1/me, push, pull, overview, charges audit, delete-account freeze | Implemented, tested (in-memory repo) |
-| DynamoDB repository | Implemented; tested with a mocked client only (request shape, error mapping). **Not run against DynamoDB or DynamoDB Local** (download blocked here) |
+| /health, /v1/me, consent, push, pull, snapshot, overview, charges audit, reconciliation, cost-of-credit, export, delete-account, cloud wipe | Implemented, tested (in-memory repo and a DynamoDB-compatible endpoint) |
+| DynamoDB repository | Implemented; tested with a mocked client and against moto's DynamoDB server. **Not run against real DynamoDB Local or AWS** (download blocked here) |
 | Rate limiter (per subject/minute) | Implemented (memory + DynamoDB); DynamoDB variant untested against real service |
-| plan/preview, account/export | 501 by design |
-| Purge job, export job, compaction/retention of change log | Planned |
-| SAM template | Proposed; checked by static tests only; `sam validate --lint` **not run** (SAM CLI not installed) |
+| plan/preview | 501 by design |
+| Purge worker, export | Implemented; not run on AWS |
+| Change-log compaction | Planned |
+| SAM template | Proposed; checked by static tests only; `sam validate --lint`, `sam build` and cfn-lint pass; not deployed |
 | Cognito Google/Apple federation, refresh-token rotation setting | Planned (needs verification against CloudFormation docs) |
 | CMK/KMS, WAF/REST API edge | Evaluated in DEPLOYMENT.md, not in the template |
 

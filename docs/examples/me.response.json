@@ -4,12 +4,25 @@
     "status": "active",
     "createdAt": "2026-12-30T12:00:00.000Z"
   },
+  "sync": {
+    "state": "enabled",
+    "consentVersion": 1,
+    "consentUpdatedAt": "2026-12-30T12:00:00.000Z",
+    "epoch": 1,
+    "wipePending": false,
+    "requiredConsentVersion": 1
+  },
   "capabilities": {
+    "localFirst": true,
+    "syncOptIn": true,
     "sync": true,
     "overview": true,
     "auditCharges": true,
+    "reconciliation": true,
+    "costOfCredit": true,
     "planPreview": false,
-    "accountExport": false,
+    "accountExport": true,
+    "cloudDataDeletion": true,
     "accountDeletion": true
   },
   "schemaVersion": 1,
