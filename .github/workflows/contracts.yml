@@ -2,9 +2,9 @@
 name: contracts
 on:
   push:
-    paths: ['contracts/**', 'scripts/**', 'ios/tools/gen_demo_statements.py', 'backend/tests/fixtures/**', '.github/workflows/contracts.yml']
+    paths: ['contracts/**', 'scripts/**', 'ios/tools/gen_demo_statements.py', 'backend/tests/fixtures/**', 'backend/docs/examples/**', 'ios/MonLume/Core/Networking/DTO/**', '.github/workflows/contracts.yml']
   pull_request:
-    paths: ['contracts/**', 'scripts/**', 'ios/tools/gen_demo_statements.py', 'backend/tests/fixtures/**', '.github/workflows/contracts.yml']
+    paths: ['contracts/**', 'scripts/**', 'ios/tools/gen_demo_statements.py', 'backend/tests/fixtures/**', 'backend/docs/examples/**', 'ios/MonLume/Core/Networking/DTO/**', '.github/workflows/contracts.yml']
 permissions:
   contents: read
 jobs:
@@ -15,8 +15,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Backend fixtures match contracts
+      - name: Backend fixtures and API examples match contracts
         run: scripts/sync-contracts.sh --check
+      - name: Swift wire DTOs match the backend's real responses
+        run: python3 scripts/check-wire-contract.py
       - name: Generator reproduces committed fixtures and demo seed
         run: |
           python3 ios/tools/gen_demo_statements.py > /dev/null

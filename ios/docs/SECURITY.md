@@ -19,6 +19,9 @@ Local, offline protection of personal finance data on one iPhone or iPad. Demo d
 | Privacy | Lock on background, shield on inactive/background, in-memory data cleared on lock, balances maskable, export created on demand and removed afterwards | SessionCoordinator, PrivacyShield, SettingsView |
 | Money input | Exact decimal parsing, range limits, no trapping conversions | Domain/Money/Money.swift |
 
+## Networking (milestone D1)
+HTTPS only outside Debug loopback; ATS on with no exceptions in Release; system trust only; ephemeral session with no cache, cookies or credential storage; redirects refused; no tokens, amounts or response bodies in logs; `x-local-identity` exists only in a `#if DEBUG` file. Details and limits: NETWORKING.md. Not yet verified on a device or against a deployed stack.
+
 ## Known limits (stated plainly)
 - Keys are Keychain items, not Secure Enclave keys. Swift gives no guaranteed zeroisation of every in-memory copy.
 - Record kind and ID, key version and revision are in the plaintext, authenticated header. Payloads, amounts and names are not.

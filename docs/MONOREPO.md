@@ -43,3 +43,6 @@ Only fictional data belongs here. Never commit credentials, keys, certificates, 
 
 ## History
 `backend/` was imported with `git subtree add` (no squash); its original commits, including 8cb5755, 6d3145a, 0065562, e427b65 and 6454e16, keep their hashes. The iOS work was committed in dependency order during migration; it had no prior Git history. Intermediate iOS commits were not compiled individually. Only the final tree is the unit of verification.
+
+## iOS to backend (read-only)
+`ios/docs/NETWORKING.md` describes the client, the Debug local-backend setup and the remaining contract differences. `scripts/check-wire-contract.py` compares the Swift DTOs with the backend's example responses and runs in the `contracts` workflow.
