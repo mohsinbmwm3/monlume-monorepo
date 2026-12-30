@@ -212,4 +212,23 @@ final class ReconciliationTests: XCTestCase {
         XCTAssertNotNil(store.source("src-aurora-1026"))
         try? FileManager.default.removeItem(at: url)
     }
+
+    func testEqualAmountsKeepAFixedOrder() {
+        let day = Date(timeIntervalSince1970: 1_790_000_000)
+        let categories: [StatementCategory] = [.reversal, .annualFee, .gst, .financeInterest, .lateFee]
+        func cost() -> Reconciliation.CostOfCredit {
+            let statements = ["c2", "c1", "c3"].map { c in
+                Statement(id: "s-\(c)", cardID: c, periodStart: day, periodEnd: day, dueDate: nil, openingBalance: .zero, printedClosingBalance: .zero, sourceID: "s", provenance: .manual,
+                          lines: categories.enumerated().map { i, k in
+                              StatementLine(id: "\(c)-\(i)", statementID: "s-\(c)", cardID: c, date: day, title: "\(k.rawValue)", amount: .rupees(5), direction: k == .reversal ? .credit : .debit,
+                                            category: k, provenance: .manual, sourceRef: "", linkedLineID: nil)
+                          })
+            }
+            return Reconciliation.costOfCredit(statements: statements, cards: [], period: Reconciliation.PeriodFilter())
+        }
+        for _ in 0..<50 {
+            XCTAssertEqual(cost().byCard.map(\.cardID), ["c1", "c2", "c3"])
+            XCTAssertEqual(cost().byCategory.map(\.category.rawValue), categories.map(\.rawValue).sorted())
+        }
+    }
 }

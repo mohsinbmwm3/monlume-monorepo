@@ -311,14 +311,15 @@ enum Reconciliation {
             interest: sum { $0.category.chargeGroup == .interest }, fees: sum { $0.category.chargeGroup == .fees },
             taxes: sum { $0.category.chargeGroup == .taxes }, reversals: sum { $0.category.chargeGroup == .reversals })
 
-        let byCard = Dictionary(grouping: inPeriod.filter { $0.line.category.isCharge }, by: \.line.cardID).map { id, items -> CardCost in
+        // Ties are ordered by id: rows with equal amounts must not swap between renders.
+        let byCard: [CardCost] = Dictionary(grouping: inPeriod.filter { $0.line.category.isCharge }, by: \.line.cardID).map { id, items -> CardCost in
             func s(_ g: ChargeGroup) -> Money { items.filter { $0.line.category.chargeGroup == g }.map(\.line.amount).total() }
             return CardCost(cardID: id, interest: s(.interest), fees: s(.fees), taxes: s(.taxes), reversals: s(.reversals))
-        }.sorted { $0.net > $1.net }
+        }.sorted { (a: CardCost, b: CardCost) -> Bool in a.net == b.net ? a.cardID < b.cardID : a.net > b.net }
 
-        let byCategory = Dictionary(grouping: inPeriod.filter { $0.line.category.isCharge }, by: \.line.category).map { c, items in
+        let byCategory: [CategoryCost] = Dictionary(grouping: inPeriod.filter { $0.line.category.isCharge }, by: \.line.category).map { c, items -> CategoryCost in
             CategoryCost(category: c, amount: items.map(\.line.amount).total(), count: items.count)
-        }.sorted { $0.amount > $1.amount }
+        }.sorted { (a: CategoryCost, b: CategoryCost) -> Bool in a.amount == b.amount ? a.category.rawValue < b.category.rawValue : a.amount > b.amount }
 
         let buckets = Dictionary(grouping: inPeriod.filter { $0.line.category.isCharge }, by: { grouping.bucketStart($0.statementDate) })
             .map { start, items -> BucketCost in

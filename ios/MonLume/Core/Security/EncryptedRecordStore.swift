@@ -123,6 +123,13 @@ final class EncryptedRecordStore {
         cleanup(keeping: Set(entries.map(fileName)))
     }
 
+    /// Removes every record and forgets what was committed. Forgetting matters: a later commit of identical content must write its
+    /// file again instead of referring to one that no longer exists.
+    func wipe() throws {
+        known = [:]; knownLoaded = false
+        do { for n in try files.list() where n.hasSuffix(".mlrec") { try files.remove(n) } } catch { throw RecordStoreError.io }
+    }
+
     /// Re-seals up to `limit` records that use an older key version. Returns how many remain. Resumable: each call
     /// commits its own consistent manifest, so an interruption between calls loses nothing.
     func reencryptOldKeys(limit: Int) throws -> Int {

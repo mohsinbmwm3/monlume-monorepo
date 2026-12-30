@@ -32,7 +32,7 @@ struct EncryptedFinanceRepository: FinanceRepository {
         return name
     }
 
-    func wipe() throws {
-        for n in try store.files.list() where n.hasSuffix(".mlrec") { try store.files.remove(n) }
-    }
+    var encryptsAtRest: Bool { true }
+
+    func wipe() throws { try store.wipe() }
 }

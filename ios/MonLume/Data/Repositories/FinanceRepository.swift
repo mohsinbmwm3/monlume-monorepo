@@ -39,7 +39,10 @@ protocol FinanceRepository {
     /// Moves unreadable data aside (never deletes it) so a fresh store can start. Returns the kept file's description.
     func setAsideUnreadable() throws -> String
     func wipe() throws
+    /// True only for the encrypted vault. Cloud sync refuses to run on anything else, so its outbox and mirror are never plaintext.
+    var encryptsAtRest: Bool { get }
 }
+extension FinanceRepository { var encryptsAtRest: Bool { false } }
 
 /// Plaintext JSON store for the fictional demo data and for development. Real financial data belongs in the vault.
 struct FileRepository: FinanceRepository {
