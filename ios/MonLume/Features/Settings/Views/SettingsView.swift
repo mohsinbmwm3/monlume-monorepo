@@ -60,6 +60,11 @@ struct SettingsView: View {
                         .font(.footnote).foregroundStyle(.secondary)
                     LabeledContent("AI assistant", value: "Local demo assistant")
                 }
+                #if DEBUG
+                Section("Developer") {
+                    NavigationLink("Local backend (synthetic data)") { BackendIntegrationDebugView() }
+                }
+                #endif
                 Section("Planned") {
                     Text("PDF statement import, CSV import, reminders and cloud sync are not built yet.")
                         .font(.footnote).foregroundStyle(.secondary)
