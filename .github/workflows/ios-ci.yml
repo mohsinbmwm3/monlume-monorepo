@@ -1,0 +1,33 @@
+# Build and test the iOS app on the simulator. No signing, no deployment, no credentials.
+name: ios-ci
+on:
+  push:
+    paths: ['ios/**', 'contracts/**', '.github/workflows/ios-ci.yml']
+  pull_request:
+    paths: ['ios/**', 'contracts/**', '.github/workflows/ios-ci.yml']
+permissions:
+  contents: read
+jobs:
+  boundaries:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash ios/tools/check_boundaries.sh
+  build-test:
+    # Not yet proven on a runner: the project has not been compiled. Expect first-run fixes.
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - name: Generate project
+        working-directory: ios
+        run: xcodegen generate
+      - name: Pick a simulator
+        id: sim
+        run: echo "name=$(xcrun simctl list devices available | grep -m1 -oE 'iPhone [0-9]+[A-Za-z ]*' | sed 's/ *$//')" >> "$GITHUB_OUTPUT"
+      - name: Build and test
+        working-directory: ios
+        run: |
+          xcodebuild test -scheme MonLume \
+            -destination "platform=iOS Simulator,name=${{ steps.sim.outputs.name }}" \
+            CODE_SIGNING_ALLOWED=NO

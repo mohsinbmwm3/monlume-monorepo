@@ -1,6 +1,6 @@
 /**
  * Statement reconciliation, de-duplication and Cost of Credit. A TypeScript port of the iOS engine
- * (MonLume/Domain/Cards/Reconciliation.swift) specified in the iOS docs/API_CONTRACT.md section 5.
+ * (MonLume/Domain/Cards/Reconciliation.swift) specified in contracts/API_CONTRACT.md section 5.
  * Equivalence is checked by tests against the iOS golden fixtures. Pure, exact (bigint), deterministic.
  *
  * Calendar rule: business dates are Asia/Kolkata calendar dates carried as ISO strings, so period

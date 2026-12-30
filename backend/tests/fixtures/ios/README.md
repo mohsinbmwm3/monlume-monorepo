@@ -1,2 +1,3 @@
-Read-only copies of the iOS repo's `docs/fixtures/golden-*.json` (fictional demo data, provenance `demo`), copied 2026-12-30 so this repo builds independently.
-The iOS repo owns them. `tests/unit/golden.test.ts` compares these copies with the sibling iOS checkout when it exists and fails on drift, then runs the TypeScript engine against them.
+Copies of the canonical golden fixtures in the monorepo's `contracts/fixtures/` (fictional demo data, provenance `demo`), kept here so `backend/` installs and tests on its own.
+`contracts/` owns them. Refresh with `scripts/sync-contracts.sh`; check for drift with `scripts/sync-contracts.sh --check`.
+`tests/unit/golden.test.ts` fails on drift when run inside the monorepo, then runs the TypeScript engine against these copies.

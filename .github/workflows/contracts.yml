@@ -1,0 +1,25 @@
+# Verifies shared contracts and repository hygiene. No deployment, no credentials.
+name: contracts
+on:
+  push:
+    paths: ['contracts/**', 'scripts/**', 'ios/tools/gen_demo_statements.py', 'backend/tests/fixtures/**', '.github/workflows/contracts.yml']
+  pull_request:
+    paths: ['contracts/**', 'scripts/**', 'ios/tools/gen_demo_statements.py', 'backend/tests/fixtures/**', '.github/workflows/contracts.yml']
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Backend fixtures match contracts
+        run: scripts/sync-contracts.sh --check
+      - name: Generator reproduces committed fixtures and demo seed
+        run: |
+          python3 ios/tools/gen_demo_statements.py > /dev/null
+          git diff --exit-code -- contracts ios/MonLume/Data/Demo
+      - name: Secret scan (heuristic)
+        run: scripts/scan-secrets.sh

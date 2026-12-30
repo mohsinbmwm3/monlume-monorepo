@@ -7,7 +7,8 @@ import { costOfCredit, reconcile, deduplicate, type Stmt } from '../../src/domai
 const here = dirname(fileURLToPath(import.meta.url));
 const fx = join(here, '..', 'fixtures', 'ios');
 const read = (f: string) => JSON.parse(readFileSync(join(fx, f), 'utf8'));
-const iosDir = join(here, '..', '..', '..', 'MonLume', 'docs', 'fixtures');
+// Canonical fixtures live in the monorepo's contracts/ directory. When this backend is checked out on its own they are absent and the drift check is skipped.
+const iosDir = join(here, '..', '..', '..', 'contracts', 'fixtures');
 
 const raw = read('golden-statements.json') as { statements: any[] };
 const expected = read('golden-expected.json') as Record<string, any>;
@@ -19,7 +20,7 @@ const statements: Stmt[] = raw.statements.map((s) => ({
 }));
 const cards = [...new Set(statements.map((s) => s.cardId))].map((cardId) => ({ cardId, futureEmiPrincipalMinor: null }));
 
-describe.skipIf(!existsSync(iosDir))('fixtures match the sibling iOS checkout (read-only)', () => {
+describe.skipIf(!existsSync(iosDir))('fixtures match the monorepo contracts/ directory', () => {
   it.each(['golden-statements.json', 'golden-expected.json'])('%s has not drifted', (f) => {
     expect(readFileSync(join(iosDir, f), 'utf8')).toBe(readFileSync(join(fx, f), 'utf8'));
   });

@@ -1,10 +1,15 @@
 # Verification only. This workflow never deploys and uses no AWS credentials.
-name: ci
+name: backend-ci
 on:
   push:
+    paths: ['backend/**', 'contracts/**', '.github/workflows/backend-ci.yml']
   pull_request:
+    paths: ['backend/**', 'contracts/**', '.github/workflows/backend-ci.yml']
 permissions:
   contents: read
+defaults:
+  run:
+    working-directory: backend
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -14,8 +19,9 @@ jobs:
         with:
           node-version: '24'
           cache: npm
+          cache-dependency-path: backend/package-lock.json
       - run: npm ci
-      - run: npm run check   # typecheck, lint, tests (includes route authorization inventory), secret scan
+      - run: npm run check   # typecheck, lint, tests (includes route authorization inventory and contract drift check), secret scan
       - run: npm run build
       - run: npm audit --audit-level=high
   dynamodb-local:
@@ -30,6 +36,7 @@ jobs:
         with:
           node-version: '24'
           cache: npm
+          cache-dependency-path: backend/package-lock.json
       - run: npm ci
       - run: npm run test:ddb
         env:
