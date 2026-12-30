@@ -47,7 +47,10 @@ struct FinAIView: View {
                     .disabled(question.trimmingCharacters(in: .whitespaces).isEmpty)
                     .accessibilityLabel("Send")
             }
-            .padding().background(.bar)
+            .padding()
+            .frame(maxWidth: Theme.readableWidth)
+            .frame(maxWidth: .infinity)
+            .background(.bar)
         }
     }
 

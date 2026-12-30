@@ -35,7 +35,12 @@ enum Theme {
 
 struct ReadableWidth: ViewModifier {
     func body(content: Content) -> some View {
-        content.frame(maxWidth: Theme.readableWidth).frame(maxWidth: .infinity)
+        // Bound the content column on iPad, but keep the brand canvas full-bleed so no system-white gutters appear beside it.
+        content
+            .scrollContentBackground(.hidden)
+            .frame(maxWidth: Theme.readableWidth)
+            .frame(maxWidth: .infinity)
+            .background(Theme.canvas.ignoresSafeArea())
     }
 }
 extension View { func readableWidth() -> some View { modifier(ReadableWidth()) } }
