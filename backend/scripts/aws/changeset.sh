@@ -24,11 +24,7 @@ node scripts/aws/pin-artifacts.mjs .deploy/packaged.json .deploy/pinned.json .de
 size="$(wc -c < .deploy/pinned.json)"
 [ "$size" -le 51200 ] || { echo "ABORT: pinned template is $size bytes (limit 51200 for --template-body)" >&2; exit 1; }
 
-errf="$(mktemp)"
-if aws cloudformation describe-stacks --stack-name "$MONLUME_STACK" >/dev/null 2>"$errf"; then type=UPDATE
-elif [ "$(classify_aws_error "$(cat "$errf")")" = "MISSING" ]; then type=CREATE
-else echo "ABORT: cannot determine stack state: $(head -n1 "$errf")" >&2; rm -f "$errf"; exit 1; fi
-rm -f "$errf"
+type="$(change_set_type)"
 
 cs="monlume-dev-${commit}-$(date -u +%Y%m%dt%H%M%S)"
 aws cloudformation create-change-set --stack-name "$MONLUME_STACK" --change-set-name "$cs" --change-set-type "$type" \
@@ -39,11 +35,14 @@ aws cloudformation create-change-set --stack-name "$MONLUME_STACK" --change-set-
     "ParameterKey=MonthlyBudget,ParameterValue=$MONLUME_BUDGET_USD" "ParameterKey=BudgetCurrency,ParameterValue=USD" \
     "ParameterKey=ReservedConcurrency,ParameterValue=$RESERVED" "ParameterKey=RoleBoundaryArn,ParameterValue=$boundary" \
   --tags Key=app,Value=monlume Key=stage,Value=dev >/dev/null
-aws cloudformation wait change-set-create-complete --stack-name "$MONLUME_STACK" --change-set-name "$cs"
+if ! aws cloudformation wait change-set-create-complete --stack-name "$MONLUME_STACK" --change-set-name "$cs"; then
+  echo "FAILED: change set $cs was not created. Nothing was executed. Reason from AWS:" >&2
+  aws cloudformation describe-change-set --stack-name "$MONLUME_STACK" --change-set-name "$cs" --query '[Status,StatusReason]' --output text >&2
+  exit 1
+fi
 
 arn="$(aws cloudformation describe-change-set --stack-name "$MONLUME_STACK" --change-set-name "$cs" --query ChangeSetId --output text)"
-changes="$(aws cloudformation describe-change-set --change-set-name "$arn" --query 'Changes[].ResourceChange.[Action,LogicalResourceId,ResourceType,Replacement]' --output json)"
-digest="$(printf '%s' "$changes" | shasum -a 256 | awk '{print $1}')"
+digest="$(changes_digest "$arn")"
 tsha="$(shasum -a 256 .deploy/pinned.json | awk '{print $1}')"
 node -e '
 const [arn,name,digest,tsha,commit]=process.argv.slice(1);

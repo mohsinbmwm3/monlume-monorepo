@@ -33,6 +33,32 @@ probe() {
   return 1
 }
 
+# change_set_type: prints CREATE or UPDATE for the app stack; aborts in any state that cannot take a change set.
+# A stack that only holds unexecuted change sets is REVIEW_IN_PROGRESS and still needs CREATE.
+change_set_type() {
+  local status errf cls
+  errf="$(mktemp)"
+  if ! status="$(aws cloudformation describe-stacks --stack-name "$MONLUME_STACK" --query 'Stacks[0].StackStatus' --output text 2>"$errf")"; then
+    cls="$(classify_aws_error "$(cat "$errf")")"
+    if [ "$cls" = "MISSING" ]; then rm -f "$errf"; echo CREATE; return 0; fi
+    echo "ABORT: cannot determine stack state: $cls ($(head -n1 "$errf"))" >&2; rm -f "$errf"; return 1
+  fi
+  rm -f "$errf"
+  case "$status" in
+    REVIEW_IN_PROGRESS) echo CREATE;;
+    CREATE_COMPLETE|UPDATE_COMPLETE|UPDATE_ROLLBACK_COMPLETE|IMPORT_COMPLETE) echo UPDATE;;
+    *) echo "ABORT: stack $MONLUME_STACK is $status and cannot take a change set (see docs/DEPLOYMENT.md section 10)" >&2; return 1;;
+  esac
+}
+
+# changes_digest <change set ARN>: the one definition of the approval digest, used at review and at execution.
+changes_digest() {
+  local changes
+  changes="$(aws cloudformation describe-change-set --change-set-name "$1" --query 'Changes[].ResourceChange.[Action,LogicalResourceId,ResourceType,Replacement]' --output json)" || return 1
+  [ -n "$changes" ] || return 1
+  printf '%s' "$changes" | shasum -a 256 | awk '{print $1}'
+}
+
 require_identity() {
   local out account arn errf
   errf="$(mktemp)"

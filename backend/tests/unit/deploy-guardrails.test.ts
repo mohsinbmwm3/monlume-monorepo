@@ -160,6 +160,12 @@ describe('privilege escalation: the CloudFormation execution role', () => {
     notAllowed(ev('cognito-idp:DeleteUserPool', pool)); // untagged
     expect(ev('cognito-idp:AdminCreateUser', pool, { 'aws:ResourceTag/app': 'monlume', 'aws:ResourceTag/stage': 'dev' })).toBe('ImplicitDeny'); // user admin is the developer's, not CloudFormation's
   });
+  it('may expand the SAM transform (CloudFormation uses this role for it) but may not create or execute change sets on stacks', () => {
+    expect(ev('cloudformation:CreateChangeSet', `arn:aws:cloudformation:${REGION}:aws:transform/Serverless-2016-10-31`)).toBe('Allow');
+    for (const r of [`arn:aws:cloudformation:${REGION}:aws:transform/Include`, `arn:aws:cloudformation:${REGION}:${ACCOUNT}:stack/${STACK}/x`, `arn:aws:cloudformation:${REGION}:${ACCOUNT}:stack/${STACK}-bootstrap/x`]) {
+      for (const a of ['cloudformation:CreateChangeSet', 'cloudformation:ExecuteChangeSet', 'cloudformation:UpdateStack']) notAllowed(ev(a, r));
+    }
+  });
   it('is not a wildcard-action role', () => {
     for (const s of execStmts.filter((x) => x.Effect === 'Allow')) for (const a of arr(s.Action)) expect(a, `${a}`).not.toMatch(/^\*$|^[a-z0-9-]+:\*$/);
     for (const a of ['sts:AssumeRole', 's3:DeleteObject', 's3:PutBucketPolicy', 'iam:ListUsers', 'ec2:RunInstances', 'kms:CreateKey', 'secretsmanager:CreateSecret']) notAllowed(ev(a, '*'));

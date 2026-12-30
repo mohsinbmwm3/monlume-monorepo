@@ -18,7 +18,7 @@ if(m.changeSetArn!==process.argv[2]) { console.error("ABORT: manifest ARN differ
 [ -z "$(git status --porcelain -- .)" ] || { echo "ABORT: working tree changed since review." >&2; exit 1; }
 read -r stack status exec_status < <(aws cloudformation describe-change-set --change-set-name "$arn" --query '[StackName,Status,ExecutionStatus]' --output text)
 [ "$stack" = "$MONLUME_STACK" ] && [ "$status" = "CREATE_COMPLETE" ] && [ "$exec_status" = "AVAILABLE" ] || { echo "ABORT: change set is $stack/$status/$exec_status, not monlume-dev/CREATE_COMPLETE/AVAILABLE." >&2; exit 1; }
-now_digest="$(aws cloudformation describe-change-set --change-set-name "$arn" --query 'Changes[].ResourceChange.[Action,LogicalResourceId,ResourceType,Replacement]' --output json | shasum -a 256 | awk '{print $1}')"
+now_digest="$(changes_digest "$arn")"
 [ "$now_digest" = "$want_digest" ] && [ "$now_digest" = "$(node -p "require('./$manifest').changesDigest")" ] || { echo "ABORT: changes digest mismatch; what you approved is not what would run." >&2; exit 1; }
 # Reviewed artifacts must still be the exact pinned versions.
 node -e '
@@ -27,8 +27,10 @@ for (const a of require("./"+process.argv[1]).artifacts) {
   const v=JSON.parse(execFileSync("aws",["s3api","head-object","--bucket",a.bucket,"--key",a.key,"--version-id",a.version,"--output","json"],{encoding:"utf8"})).VersionId;
   if (v!==a.version) { console.error("ABORT: artifact version mismatch for "+a.function); process.exit(1); }
 }' "$manifest"
+type="$(change_set_type)"   # decides which waiter applies
 aws cloudformation execute-change-set --change-set-name "$arn"
-if aws cloudformation wait stack-create-complete --stack-name "$MONLUME_STACK" 2>/dev/null || aws cloudformation wait stack-update-complete --stack-name "$MONLUME_STACK" 2>/dev/null; then
+if [ "$type" = "CREATE" ]; then waiter=stack-create-complete; else waiter=stack-update-complete; fi
+if aws cloudformation wait "$waiter" --stack-name "$MONLUME_STACK"; then
   aws cloudformation describe-stacks --stack-name "$MONLUME_STACK" --query 'Stacks[0].Outputs[].[OutputKey,OutputValue]' --output table
 else
   echo "Deployment did not complete. Failure events (kept for diagnosis; nothing was weakened or retried):" >&2

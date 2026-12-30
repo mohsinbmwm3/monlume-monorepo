@@ -124,6 +124,11 @@ Resources:
           PolicyDocument:
             Version: '2012-10-17'
             Statement:
+              # ---- SAM transform: CloudFormation expands the template with THIS role when a change set names it ----
+              - Sid: ExpandSamTransformOnly
+                Effect: Allow
+                Action: cloudformation:CreateChangeSet
+                Resource: !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:aws:transform/Serverless-2016-10-31
               # ---- Cognito: tag-scoped (documented resource-level condition: aws:ResourceTag on userpool) ----
               - Sid: CognitoCreateOnlyTaggedPool
                 Effect: Allow
