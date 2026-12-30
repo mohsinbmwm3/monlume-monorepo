@@ -44,6 +44,7 @@ struct SettingsView: View {
                     Button("Reset demo data", role: .destructive) { confirmReset = true }
                     Button("Delete all data", role: .destructive) { confirmDelete = true }
                 }
+                Section("Cloud sync") { CloudSyncSection() }
                 Section("Security") {
                     LabeledContent("Encrypted vault", value: vaultStatus)
                     if session.phase == .unlocked {

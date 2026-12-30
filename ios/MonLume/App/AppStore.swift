@@ -12,6 +12,8 @@ final class AppStore {
     var storeFailure: StoreFailure?
     /// Last save error, surfaced in the UI rather than ignored.
     var saveError: String?
+    /// Cloud-sync bookkeeping, persisted in the same commit as `data`. nil until the user turns sync on.
+    var sync: SyncMetadata?
 
     @ObservationIgnored private var repo: FinanceRepository
 
@@ -22,7 +24,7 @@ final class AppStore {
         case .empty: break
         case .failed(let f): storeFailure = f
         case .loaded(let s):
-            hasOnboarded = s.hasOnboarded; isDemo = s.isDemo; data = s.data; prefs = s.prefs
+            hasOnboarded = s.hasOnboarded; isDemo = s.isDemo; data = s.data; prefs = s.prefs; sync = s.sync
             // Demo state saved before history existed: add the fictional demo snapshots.
             if isDemo && data.snapshots.isEmpty { data.snapshots = DemoSeed.snapshots() }
             if isDemo && data.statements.isEmpty {
@@ -38,7 +40,8 @@ final class AppStore {
     func save() {
         guard storeFailure == nil else { return }
         do {
-            try repo.save(PersistedState(hasOnboarded: hasOnboarded, isDemo: isDemo, data: data, prefs: prefs))
+            if var meta = sync, !isDemo { SyncCapture.capture(data: data, meta: &meta); sync = meta }   // outbox entry and data change commit together
+            try repo.save(PersistedState(hasOnboarded: hasOnboarded, isDemo: isDemo, data: data, prefs: prefs, sync: sync))
             saveError = nil
         } catch {
             saveError = "Your latest change couldn't be saved. It's still on screen, but may be lost if the app closes."
@@ -55,7 +58,7 @@ final class AppStore {
 
     /// Drops all in-memory financial data and blocks saving. Persisted data is untouched. Used on lock.
     func clearForLock(_ failure: StoreFailure) {
-        data = .empty; hasOnboarded = true; isDemo = false; prefs = Preferences()
+        data = .empty; hasOnboarded = true; isDemo = false; prefs = Preferences(); sync = nil
         storeFailure = failure
     }
 
@@ -65,7 +68,7 @@ final class AppStore {
         case .failed(let f): storeFailure = f; return false
         case .empty: storeFailure = nil; return true
         case .loaded(let s):
-            hasOnboarded = s.hasOnboarded; isDemo = s.isDemo; data = s.data; prefs = s.prefs; storeFailure = nil
+            hasOnboarded = s.hasOnboarded; isDemo = s.isDemo; data = s.data; prefs = s.prefs; sync = s.sync; storeFailure = nil
             return true
         }
     }
@@ -76,7 +79,7 @@ final class AppStore {
     func startFreshKeepingUnreadable() -> String? {
         do {
             let kept = try repo.setAsideUnreadable()
-            storeFailure = nil; hasOnboarded = false; isDemo = false; data = .empty; prefs = Preferences()
+            storeFailure = nil; hasOnboarded = false; isDemo = false; data = .empty; prefs = Preferences(); sync = nil
             return kept
         } catch {
             saveError = "The unreadable data couldn't be moved aside, so nothing was changed."
@@ -91,7 +94,7 @@ final class AppStore {
     func resetDemo() { data = DemoSeed.make(); isDemo = true; save() }
     func deleteAllData() {
         do { try repo.wipe() } catch { saveError = "Stored data couldn't be removed. Nothing was changed."; return }
-        data = .empty; isDemo = false; hasOnboarded = false; prefs = Preferences(); storeFailure = nil
+        data = .empty; isDemo = false; hasOnboarded = false; prefs = Preferences(); sync = nil; storeFailure = nil
     }
 
     // MARK: Mutations (each one persists; views re-derive everything from `data`)

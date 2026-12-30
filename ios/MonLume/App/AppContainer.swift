@@ -5,8 +5,10 @@ import Foundation
 final class AppContainer {
     let store: AppStore
     let session: SessionCoordinator
+    /// nil unless an approved backend is configured; the app is fully usable without it.
+    let sync: SyncService?
 
-    init(store: AppStore, session: SessionCoordinator) { self.store = store; self.session = session }
+    init(store: AppStore, session: SessionCoordinator, sync: SyncService? = nil) { self.store = store; self.session = session; self.sync = sync }
 
     static func live() -> AppContainer {
         let plain = FileRepository()
@@ -24,7 +26,7 @@ final class AppContainer {
                 EncryptedFinanceRepository(
                     store: EncryptedRecordStore(files: vaultDir, vaultID: vaultID, keyring: ring), keyring: ring)
             })
-        return AppContainer(store: store, session: coordinator)
+        return AppContainer(store: store, session: coordinator, sync: SyncFactory.make(store: store))
     }
 }
 
