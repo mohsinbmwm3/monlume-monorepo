@@ -60,6 +60,12 @@ final class SyncSurfaceTests: XCTestCase {
         let s = try exporting(try pages(claiming: 1)).0
         await assertThrows(SyncServiceError.incompleteExport) { _ = try await s.exportCloudData() }
     }
+    func testTheDailyExportLimitIsNotReportedAsAMomentaryProblem() async throws {
+        let me = #"{"user":{"userId":"\#(try exportUser())","status":"active","createdAt":"2026-12-31T00:00:00.000Z"},"sync":{"state":"enabled","epoch":1,"wipePending":false},"capabilities":{},"schemaVersion":1,"supportedSchemaVersions":[1],"limits":{"maxMutationsPerBatch":25,"maxRequestBytes":1,"maxPageSize":100,"maxRecords":1}}"#
+        let d = try TestDevice(self, client: NetTest.client(MockTransport([MockTransport.json(200, me), MockTransport.json(429, #"{"error":{"code":"RATE_LIMITED","message":"x","requestId":"r"}}"#)]), retry: .none))
+        d.store.sync = SyncMetadata(accountID: try exportUser(), enabled: true); d.store.save()
+        await assertThrows(SyncServiceError.exportLimitReached) { _ = try await d.sync.exportCloudData() }
+    }
     func testExportFilesAreRemovedWhenDiscarded() throws {
         let url = try ExportFile.write(Data("x".utf8), prefix: "t")
         XCTAssertTrue(FileManager.default.fileExists(atPath: url.path)); ExportFile.discard(url); XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))

@@ -71,7 +71,7 @@ struct SyncMetadata: Codable, Equatable {
 }
 
 enum SyncServiceError: Error, Equatable {
-    case consentNotAcknowledged, demoData, vaultRequired, accountMismatch, notSaved, notEnabled, incompleteExport
+    case consentNotAcknowledged, demoData, vaultRequired, accountMismatch, notSaved, notEnabled, incompleteExport, exportLimitReached
     var userMessage: String {
         switch self {
         case .consentNotAcknowledged: return "Please confirm you understand how cloud sync stores your data."
@@ -81,6 +81,7 @@ enum SyncServiceError: Error, Equatable {
         case .notSaved: return "MonLume couldn't save to this device. Try again."
         case .notEnabled: return "Cloud sync is off."
         case .incompleteExport: return "The export was incomplete, so it was discarded. Try again."
+        case .exportLimitReached: return "You've reached the cloud export limit for today. Try again tomorrow."
         }
     }
 }

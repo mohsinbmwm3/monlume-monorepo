@@ -174,7 +174,9 @@ final class SyncService {
     func exportCloudData() async throws -> CloudExport {
         guard store.sync?.accountID != nil else { throw SyncServiceError.notEnabled }
         return try await sensitive(scopes: ["monlume/export"]) {
-            let job = try await client.send(Endpoints.createExport)
+            let job: ExportJobDTO
+            do { job = try await client.send(Endpoints.createExport) }
+            catch APIError.rateLimited { throw SyncServiceError.exportLimitReached }     // the server allows three a day
             var records: [ExportRecordDTO] = [], seen = Set<String>(), cursor: String?, last: ExportManifestDTO?
             for _ in 0..<500 {
                 let page = try await client.send(try Endpoints.exportPage(id: job.exportId, cursor: cursor))

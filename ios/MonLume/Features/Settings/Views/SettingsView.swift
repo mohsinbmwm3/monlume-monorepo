@@ -7,6 +7,7 @@ struct SettingsView: View {
     @State private var confirmReset = false
     @State private var confirmDelete = false
     @State private var exportURL: URL?
+    @State private var cloudExportURL: URL?
     @State private var exportError: String?
 
     var body: some View {
@@ -44,7 +45,7 @@ struct SettingsView: View {
                     Button("Reset demo data", role: .destructive) { confirmReset = true }
                     Button("Delete all data", role: .destructive) { confirmDelete = true }
                 }
-                Section("Cloud sync") { CloudSyncSection() }
+                Section("Cloud sync") { CloudSyncSection(exportURL: $cloudExportURL) }
                 Section("Security") {
                     LabeledContent("Encrypted vault", value: vaultStatus)
                     if session.phase == .unlocked {
@@ -75,7 +76,7 @@ struct SettingsView: View {
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { discardExport(); dismiss() } } }
-            .onDisappear { discardExport() }
+            .onDisappear { discardExport(); ExportFile.discard(cloudExportURL); cloudExportURL = nil }
             .confirmationDialog("Replace all data with the original demo data?", isPresented: $confirmReset, titleVisibility: .visible) {
                 Button("Reset demo data", role: .destructive) { store.resetDemo() }
             }

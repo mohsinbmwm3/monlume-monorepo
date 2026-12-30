@@ -10,14 +10,13 @@ struct CloudSyncSection: View {
     @State private var confirmDelete = false
     @State private var confirmUnlink = false
     @State private var working = false
-    @State private var exportURL: URL?
+    /// Owned by the settings screen, which removes the file when it closes (rows come and go while scrolling).
+    @Binding var exportURL: URL?
     @State private var errorText: String?
 
     var body: some View {
         if let sync {
             content(sync)
-                .sheet(isPresented: $showConsent) { Consent(sync: sync, acknowledged: $acknowledged) { showConsent = false } }
-                .onDisappear { discardExport() }
         } else {
             Text("Cloud sync isn't available in this build yet. Your data stays on this device.")
                 .font(.footnote).foregroundStyle(Theme.secondaryText)
@@ -32,8 +31,11 @@ struct CloudSyncSection: View {
             case .off:
                 Text("Sync is off. MonLume works fully offline. Turning sync on stores your records on MonLume's servers, where they are readable by the service (not end-to-end encrypted).")
                     .font(.footnote).foregroundStyle(Theme.secondaryText)
-                if store.encryptsAtRest { Button("Turn on cloud sync…") { acknowledged = false; showConsent = true } }
-                else { Text("Set up the encrypted vault first. Cloud sync only runs on encrypted data.").font(.footnote).foregroundStyle(Theme.secondaryText) }
+                if store.encryptsAtRest {
+                    // On this one row: a sheet on the whole group would be attached to every row, and then none of them presents.
+                    Button("Turn on cloud sync…") { acknowledged = false; showConsent = true }
+                        .sheet(isPresented: $showConsent) { Consent(sync: sync, acknowledged: $acknowledged) { showConsent = false } }
+                } else { Text("Set up the encrypted vault first. Cloud sync only runs on encrypted data.").font(.footnote).foregroundStyle(Theme.secondaryText) }
                 if sync.meta?.accountID != nil { unlinkButton(sync) }
             case .needsUploadDecision:
                 Text("Sync is on. Choose what to do with the data already on this device. Nothing is uploaded until you decide.").font(.footnote)
