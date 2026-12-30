@@ -11,3 +11,6 @@ Canonical, platform-neutral definitions shared by `ios/`, `backend/` and the fut
 2. `backend/tests/fixtures/ios/` holds copies so the backend builds on its own. Refresh with `scripts/sync-contracts.sh`; CI runs `scripts/sync-contracts.sh --check`.
 3. A change under `contracts/` triggers the backend, iOS and contract workflows.
 4. Fixtures contain fictional data only.
+
+## API examples
+`api-examples/*.response.json` are copies of `backend/docs/examples/` (real handler output, fictional data) used by client fixture tests. The backend is authoritative; `scripts/sync-contracts.sh` copies them and `--check` fails on drift. Money amounts in them are decimal strings.

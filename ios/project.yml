@@ -33,7 +33,11 @@ targets:
   MonLumeTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [MonLumeTests]
+    sources:
+      - MonLumeTests
+      # API example responses shared with the backend; bundled as a folder reference named "api-examples".
+      - path: ../contracts/api-examples
+        type: folder
     dependencies:
       - target: MonLume
     settings:

@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "NOT_IMPLEMENTED",
+    "message": "Plan preview is not implemented yet",
+    "requestId": "local-req"
+  }
+}
