@@ -1,15 +1,7 @@
 #!/usr/bin/env bash
-# Creates /monlume/dev/cursor-signing-key as a SecureString (default aws/ssm key) with a random 32 byte key.
-# The value exists only in a shell variable and a pipe: it is never printed, logged, written to disk or put in argv.
+# Creates /monlume/dev/cursor-signing-key (SecureString, random 32 bytes) via the Node SDK implementation.
+# The key is generated and stored in memory only: not printed, not written to disk, not in argv or the environment.
 source "$(dirname "$0")/lib.sh"
-require_identity
-name="/monlume/${MONLUME_STAGE}/cursor-signing-key"
-if aws ssm describe-parameters --parameter-filters "Key=Name,Option=Equals,Values=$name" --query 'Parameters[0].Name' --output text | grep -q "$name"; then
-  echo "exists already: $name (not overwritten; rotation is a separate, deliberate step)"; exit 0
-fi
-set +x
-key="$(openssl rand -base64 32)"
-printf '{"Name":"%s","Type":"SecureString","Value":"%s","Overwrite":false,"Description":"MonLume dev cursor signing key"}' "$name" "$key" \
-  | aws ssm put-parameter --cli-input-json file:///dev/stdin --output text --query Version >/dev/null
-unset key
-echo "created: $name (SecureString, value not displayed)"
+require_identity   # early CLI check; the Node script verifies the identity again with the credentials that perform the write
+cd "$(dirname "$0")/../.."
+exec node scripts/aws/create-cursor-key.mjs

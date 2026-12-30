@@ -309,10 +309,14 @@ describe('deployment scripts (scripts/aws)', () => {
     for (const f of files.filter((x) => !['env.sh', 'lib.sh', 'verify-before-changeset.sh'].includes(x))) expect(read(`scripts/aws/${f}`), f).toMatch(/require_identity/);
     expect(read('scripts/aws/lib.sh')).toContain(':root');
   });
-  it('never print or pass secrets', () => {
-    const t = read('scripts/aws/create-cursor-key.sh');
-    expect(t).not.toMatch(/echo[^\n]*\$key/);
-    expect(t).toContain('file:///dev/stdin');
+  it('never print or pass secrets; the cursor key is created in memory by the Node SDK, not through stdin or argv', () => {
+    const sh = read('scripts/aws/create-cursor-key.sh');
+    const mjs = read('scripts/aws/create-cursor-key.mjs');
+    expect(sh).toContain('create-cursor-key.mjs');
+    expect(sh).not.toMatch(/cli-input-json|\/dev\/stdin|openssl|put-parameter|echo[^\n]*\$key/);
+    expect(mjs).toContain("from 'node:crypto'");
+    expect(mjs).toContain('Overwrite: false');
+    expect(mjs).not.toMatch(/writeFile|child_process|execFile|spawn/);
     for (const f of files) expect(read(`scripts/aws/${f}`), f).not.toMatch(/AWS_SECRET_ACCESS_KEY=|aws configure (list|export)|--debug|set -x/);
   });
   it('the change set gate enforces Node 24, install, check, build, audit and SAM validation before anything is created', () => {
