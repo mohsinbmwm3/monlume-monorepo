@@ -39,8 +39,9 @@ Parameters:
     Description: Reserved concurrency for the API Lambda (abuse and cost control). 0 disables it. Lambda requires the account to keep at least 100 unreserved, so a new account with a low quota cannot use it (see docs/DEPLOYMENT.md preflight). The purge Lambda reserves 1 when this is above 0.
   RoleBoundaryArn:
     Type: String
-    Default: ''
-    Description: Optional IAM permissions boundary for the Lambda execution roles (from infra/bootstrap.yaml output LambdaRoleBoundaryArn). Required when deploying through the scoped CloudFormation execution role.
+    AllowedPattern: '^arn:aws:iam::[0-9]{12}:policy/monlume-dev-lambda-boundary$'
+    ConstraintDescription: Must be the monlume-dev-lambda-boundary policy created by infra/bootstrap.yaml (output LambdaRoleBoundaryArn). There is no default and it cannot be omitted.
+    Description: Permissions boundary attached to both Lambda runtime roles. Mandatory for this deployment path.
   CursorKeyParameterName:
     Type: String
     Default: /monlume/dev/cursor-signing-key
@@ -48,7 +49,6 @@ Parameters:
 
 Conditions:
   IsProd: !Equals [!Ref Stage, prod]
-  HasBoundary: !Not [!Equals [!Ref RoleBoundaryArn, '']]
   UseReservedConcurrency: !Not [!Equals [!Ref ReservedConcurrency, 0]]
 
 Globals:
@@ -65,6 +65,7 @@ Resources:
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
     Properties:
+      UserPoolTags: { app: monlume, stage: !Ref Stage } # IAM scopes Cognito administration to pools carrying these tags
       UserPoolName: !Sub monlume-${Stage}
       DeletionProtection: !If [IsProd, ACTIVE, INACTIVE]
       UserPoolTier: ESSENTIALS # refresh token rotation requires Essentials or Plus
@@ -184,6 +185,64 @@ Resources:
       LogGroupName: !Sub /monlume/${Stage}/http-api-access
       RetentionInDays: !Ref LogRetentionDays
 
+  # ---------------- Runtime roles (explicit, named, bounded) ----------------
+  ApiFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub monlume-${Stage}-api-role # exact name; bootstrap grants IAM management on these ARNs only
+      Description: Runtime role of the API Lambda
+      PermissionsBoundary: !Ref RoleBoundaryArn
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - { Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: 'sts:AssumeRole' }
+      Policies:
+        - PolicyName: runtime
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: WriteOwnLogs
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub ${ApiLogGroup.Arn}:*
+              - Sid: DataAndOpsTables
+                Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:Query]
+                Resource:
+                  - !GetAtt DataTable.Arn
+                  - !GetAtt OpsTable.Arn
+              - Sid: ReadCursorKeyOnly
+                Effect: Allow
+                Action: [ssm:GetParameter]
+                Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${CursorKeyParameterName}
+
+  PurgeFunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub monlume-${Stage}-purge-role # exact name; bootstrap grants IAM management on these ARNs only
+      Description: Runtime role of the scheduled purge Lambda
+      PermissionsBoundary: !Ref RoleBoundaryArn
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - { Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: 'sts:AssumeRole' }
+      Policies:
+        - PolicyName: runtime
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: WriteOwnLogs
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub ${PurgeLogGroup.Arn}:*
+              - Sid: PurgeData
+                Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:UpdateItem, dynamodb:Query, dynamodb:BatchWriteItem, dynamodb:DeleteItem]
+                Resource:
+                  - !GetAtt DataTable.Arn
+                  - !Sub ${DataTable.Arn}/index/gsi1
+                  - !GetAtt OpsTable.Arn
+
   ApiFunction:
     Type: AWS::Serverless::Function
     Metadata:
@@ -198,7 +257,6 @@ Resources:
         Banner: ["js=import { createRequire } from 'module'; const require = createRequire(import.meta.url);"]
     Properties:
       FunctionName: !Sub monlume-${Stage}-api
-      PermissionsBoundary: !If [HasBoundary, !Ref RoleBoundaryArn, !Ref 'AWS::NoValue']
       CodeUri: .
       Handler: handler.handler
       ReservedConcurrentExecutions: !If [UseReservedConcurrency, !Ref ReservedConcurrency, !Ref 'AWS::NoValue']
@@ -214,23 +272,7 @@ Resources:
           OPS_TABLE: !Ref OpsTable
           CURSOR_KEY_PARAM: !Ref CursorKeyParameterName
           # Intentionally absent: any local-auth flag. The handler refuses to start if one is set.
-      Policies:
-        - Version: '2012-10-17'
-          Statement:
-            - Sid: WriteOwnLogs
-              Effect: Allow
-              Action: [logs:CreateLogStream, logs:PutLogEvents]
-              Resource: !Sub ${ApiLogGroup.Arn}:*
-            - Sid: DataAndOpsTables
-              Effect: Allow
-              Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:Query]
-              Resource:
-                - !GetAtt DataTable.Arn
-                - !GetAtt OpsTable.Arn
-            - Sid: ReadCursorKeyOnly
-              Effect: Allow
-              Action: [ssm:GetParameter]
-              Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${CursorKeyParameterName}
+      Role: !GetAtt ApiFunctionRole.Arn
       Events:
         Health:
           Type: HttpApi
@@ -300,7 +342,6 @@ Resources:
         Banner: ["js=import { createRequire } from 'module'; const require = createRequire(import.meta.url);"]
     Properties:
       FunctionName: !Sub monlume-${Stage}-purge
-      PermissionsBoundary: !If [HasBoundary, !Ref RoleBoundaryArn, !Ref 'AWS::NoValue']
       CodeUri: .
       Handler: purge-handler.handler
       Timeout: 120
@@ -313,20 +354,7 @@ Resources:
           MONLUME_STAGE: !Ref Stage
           DATA_TABLE: !Ref DataTable
           OPS_TABLE: !Ref OpsTable
-      Policies:
-        - Version: '2012-10-17'
-          Statement:
-            - Sid: WriteOwnLogs
-              Effect: Allow
-              Action: [logs:CreateLogStream, logs:PutLogEvents]
-              Resource: !Sub ${PurgeLogGroup.Arn}:*
-            - Sid: PurgeData
-              Effect: Allow
-              Action: [dynamodb:GetItem, dynamodb:UpdateItem, dynamodb:Query, dynamodb:BatchWriteItem, dynamodb:DeleteItem]
-              Resource:
-                - !GetAtt DataTable.Arn
-                - !Sub ${DataTable.Arn}/index/gsi1
-                - !GetAtt OpsTable.Arn
+      Role: !GetAtt PurgeFunctionRole.Arn
       Events:
         Every15Minutes:
           Type: Schedule

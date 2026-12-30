@@ -19,7 +19,7 @@ describe('template.yaml guardrails', () => {
     expect(ofType('AWS::Serverless::Function').map(([n]) => n).sort()).toEqual(['ApiFunction', 'PurgeFunction']);
     const purge = res.PurgeFunction.Properties;
     expect(Object.values(purge.Events as Record<string, any>).map((e) => e.Type)).toEqual(['Schedule']); // not reachable over HTTP
-    expect(JSON.stringify(res.PurgeFunction.Properties.Policies)).not.toMatch(/ssm:|"\*"/);
+    expect(JSON.stringify(res.PurgeFunctionRole.Properties.Policies)).not.toMatch(/ssm:|"\*"/);
     expect(res.ApiFunction.Metadata.BuildProperties.EntryPoints).toEqual(['src/handler.ts']);
     expect(res.PurgeFunction.Metadata.BuildProperties.EntryPoints).toEqual(['src/purge-handler.ts']);
   });
@@ -28,12 +28,12 @@ describe('template.yaml guardrails', () => {
     expect(JSON.stringify(res)).not.toMatch(/FunctionUrlConfig|AWS::Lambda::Url|VpcConfig|NatGateway|AWS::EC2::/);
     expect(res.HttpApi.Properties.CorsConfiguration).toBeUndefined();
     expect(JSON.stringify(res)).not.toMatch(/CorsConfiguration|Access-Control/i);
-    const fn = res.ApiFunction.Properties;
-    for (const st of fn.Policies[0].Statement) {
+    const apiPolicies = res.ApiFunctionRole.Properties.Policies;
+    for (const st of apiPolicies[0].PolicyDocument.Statement) {
       for (const a of [st.Action].flat()) expect(a).not.toBe('*');
       expect(JSON.stringify(st.Resource)).not.toMatch(/"\*"|:\*$/);
     }
-    expect(JSON.stringify(fn.Policies)).not.toMatch(/dynamodb:(Scan|DeleteItem|\*)|ssm:\*/);
+    expect(JSON.stringify(apiPolicies)).not.toMatch(/dynamodb:(Scan|DeleteItem|\*)|ssm:\*/);
   });
   it('every route except GET /health requires the JWT authorizer with an explicit scope', () => {
     const events = res.ApiFunction.Properties.Events as Record<string, any>;

@@ -15,7 +15,18 @@ Milestone C additions: 265 tests pass (route authorization inventory, scope sepa
 - [x] OpenAPI and examples regenerate with no drift
 - [x] TypeScript engine reproduces the iOS golden fixtures
 
+## Milestone E2 additions (static, local)
+
+- [x] Deployment guardrail tests evaluate the bootstrap policies (explicit deny, allow, conditions) for privilege escalation, boundary removal, wildcard IAM scope and unauthorized execution, and were mutation-checked
+- [x] Verification gate before any change set (Node 24.x, clean tree, install, check, build, audit, SAM validate)
+- [x] Exact-ARN, digest-checked, version-pinned execution path
+
 ## Not verified (blocking)
+
+- [ ] Bootstrap stack creates cleanly with the named-IAM capability and the new policies (first AWS action; owner console)
+- [ ] Change set shows exactly two IAM roles and no other IAM resource
+- [ ] `ChangeSetName` condition behaviour with an ARN-identified ExecuteChangeSet
+- [ ] `sam package --use-json` flag on the installed SAM CLI
 
 - [ ] `tests/aws/auth.aws.test.ts` against a deployed dev stack (gateway signature, issuer, audience, expiry, scope, no-store)
 - [ ] Cognito: `auth_time` stays fixed on refresh; refresh rotation and revocation; step-up scope subsets and forced re-login; PKCE enforcement; 10 minute access tokens issued
