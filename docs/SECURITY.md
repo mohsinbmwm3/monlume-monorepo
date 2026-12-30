@@ -1,5 +1,7 @@
 # Security
 
+The current control register, OWASP mapping and open findings are in `SECURITY_REVIEW.md`. Token lifecycle: `AUTHENTICATION.md`. Per-route policy: `AUTHORIZATION_MATRIX.md`. This page keeps the control-to-test table and the no-live-data rules.
+
 This is a **scaffold**, not a certified or production-secure system. Using AWS services does not prove security. No real data may be processed until the pre-beta gates in section 5 are met.
 
 ## Controls implemented (with tests)

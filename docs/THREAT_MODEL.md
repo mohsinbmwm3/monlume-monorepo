@@ -5,7 +5,7 @@ Owner for all risks: Mohsin (until named otherwise). Status: design-level plus l
 | Threat | Controls | Tests | Remaining risk |
 | --- | --- | --- | --- |
 | Broken object-level authorization (read/write another user's record) | Subject-only identity, tenant-prefixed keys, tenant-scoped reference checks, no scans | cross-tenant sync/overview/idempotency/reference tests | DynamoDB key construction unverified on real service; future endpoints must follow the same pattern |
-| Token theft / replay | 15-minute access tokens, HTTPS only, no tokens in logs, revocation enabled on client | log-redaction tests | Stolen token works until expiry; no device binding |
+| Token theft / replay | 10-minute access tokens, rotating refresh tokens, step-up sign-in for export and deletion, HTTPS only, no tokens in logs, revocation enabled on client | log-redaction tests | Stolen token works until expiry; no device binding |
 | Stale tokens after logout/deletion | Backend status check on every request; deleted marker | freeze + purge tests | Stateless validation of unrelated routes at gateway only; revocation lag up to token lifetime for read-only gateway checks (backend still denies) |
 | Identity linking / account takeover | Identity = `sub`; no email merging; Cognito MFA optional | n/a (no linking code) | MFA not enforced; federation not configured; recovery flow risk |
 | Forged/malicious sync data | Strict schemas, bounds, enum/ID/date/amount validation, reference + currency checks, quotas | many validation tests | Semantic lies (wrong but valid numbers) cannot be detected; derived views flag unverified/incomplete data |

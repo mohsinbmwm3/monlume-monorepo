@@ -4,7 +4,9 @@ Nothing has been deployed. Tick an item only after you have evidence.
 
 ## Verified in the sandbox
 
-- [x] Typecheck, lint, 218 tests and secret scan pass on Node 24.24.0 (`npm run check`)
+Milestone C additions: 265 tests pass (route authorization inventory, scope separation, recent-auth, claim hygiene, account states, leakage, abuse bounds). `sam validate --lint` and cfn-lint pass with the new scopes, 10 minute tokens and refresh rotation. CI workflow added (never deploys).
+
+- [x] Typecheck, lint, 265 tests and secret scan pass on Node 24.24.0 (`npm run check`)
 - [x] 11 DynamoDB repository tests and the full suite file by file pass against moto's DynamoDB server
 - [x] `sam validate --lint` reports a valid template
 - [x] `sam build` succeeds on Node 24; bundle contains no local or test code
@@ -14,6 +16,11 @@ Nothing has been deployed. Tick an item only after you have evidence.
 - [x] TypeScript engine reproduces the iOS golden fixtures
 
 ## Not verified (blocking)
+
+- [ ] `tests/aws/auth.aws.test.ts` against a deployed dev stack (gateway signature, issuer, audience, expiry, scope, no-store)
+- [ ] Cognito: `auth_time` stays fixed on refresh; refresh rotation and revocation; step-up scope subsets and forced re-login; PKCE enforcement; 10 minute access tokens issued
+- [ ] TLS 1.2 minimum on the endpoint (scan)
+- [ ] DynamoDB encryption, PITR and the sparse index on AWS
 
 - [ ] Real DynamoDB Local run (`docker compose up -d`, then `npm run test:ddb`). moto is a stand-in; semantics can differ.
 - [ ] A single full-suite run against moto. Sustained load made the sandbox moto server die, so files ran one at a time with a fresh server.
