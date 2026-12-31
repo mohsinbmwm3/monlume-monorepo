@@ -87,12 +87,12 @@ enum BankStatementParser {
 
     static func issuer(_ t: StatementText) -> Issuer {
         let head = StatementText(lines: Array(t.lines.prefix(15))).withoutTransactions.joined
-        let names: [(Issuer, String)] = [(.iciciAmazonPay, #"\bicici"#), (.scapiaFederal, #"\bscapia|\bfederal bank"#), (.hsbc, #"\bhsbc"#), (.rbl, #"\brbl"#)]
+        let names: [(Issuer, String)] = [(.iciciAmazonPay, #"\bicici"#), (.scapiaFederal, #"\bscapia|\bfederal bank"#), (.hsbc, #"\bhsbc"#), (.rbl, #"\brbl"#), (.sbi, #"\bsbi\b|state bank of india"#)]
         return names.compactMap { i, p in head.range(of: p, options: [.regularExpression, .caseInsensitive]).map { (i, $0.lowerBound) } }.min { $0.1 < $1.1 }?.0 ?? .other
     }
     /// The bank's own name: `Issuer` labels name card products.
     static func bankName(_ i: Issuer) -> String? {
-        switch i { case .iciciAmazonPay: "ICICI Bank"; case .scapiaFederal: "Federal Bank"; case .hsbc: "HSBC"; case .rbl: "RBL Bank"; case .other: nil }
+        switch i { case .iciciAmazonPay: "ICICI Bank"; case .scapiaFederal: "Federal Bank"; case .hsbc: "HSBC"; case .rbl: "RBL Bank"; case .sbi: "State Bank of India"; case .other: nil }
     }
 }
 

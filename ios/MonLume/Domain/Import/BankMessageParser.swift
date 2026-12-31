@@ -111,7 +111,7 @@ enum BankMessageParser {
 
     private static func issuer(_ t: String) -> (Issuer, String?) {
         let names: [(String, Issuer, String)] = [("scapia", .scapiaFederal, "Federal Bank"), ("federal bank", .scapiaFederal, "Federal Bank"), ("hsbc", .hsbc, "HSBC"), ("rbl", .rbl, "RBL Bank"),
-                                                 ("icici", .iciciAmazonPay, "ICICI Bank"), ("hdfc", .other, "HDFC Bank"), ("sbi", .other, "State Bank of India"), ("axis", .other, "Axis Bank"), ("kotak", .other, "Kotak Mahindra Bank")]
+                                                 ("icici", .iciciAmazonPay, "ICICI Bank"), ("hdfc", .other, "HDFC Bank"), ("sbi", .sbi, "State Bank of India"), ("axis", .other, "Axis Bank"), ("kotak", .other, "Kotak Mahindra Bank")]
         let l = t.lowercased()
         // The bank that sent it is named first; a payee's bank can follow.
         let hit = names.compactMap { n in l.range(of: "\\b" + n.0, options: .regularExpression).map { ($0.lowerBound, n) } }.min { $0.0 < $1.0 }?.1

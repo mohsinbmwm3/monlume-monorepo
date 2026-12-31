@@ -96,6 +96,9 @@ struct CardStatementFormat {
                             dropPrefix: #"^[·|,\s]*[0-9]{1,2}:[0-9]{2}(:[0-9]{2})?\s*(am|pm)?\s*[·|]?\s*"#),
         CardStatementFormat(issuer: .hsbc, identify: [#"hsbc"#, #"credit card|minimum payment due"#], statementDate: [#"statement date"#]),
         CardStatementFormat(issuer: .rbl, identify: [#"\brbl"#, #"credit card|supercard|min(imum)?\.? (amt|amount)\.? due"#], statementDate: [#"statement date"#, #"bill date"#]),
+        // Each amount ends in D or C; reference numbers can precede the description.
+        CardStatementFormat(issuer: .sbi, identify: [#"\bsbi\b|\bsbi ?card|state bank of india"#, #"credit card|sbi ?card|minimum amount due"#], statementDate: [#"statement date"#],
+                            totalDue: [#"total amount due"#, #"total outstanding"#], dropPrefix: #"^[0-9]{8,23}\s+"#),
         CardStatementFormat(issuer: .other, identify: [#"credit card"#, #"min(imum)?\.? (amt|amount|payment)\.? due"#], statementDate: [#"statement date"#, #"bill date"#, #"statement generated on"#]),
     ]
     /// Transactions name other banks all the time ("ICICI credit card payment"), so only the rest of the document counts. If it names several

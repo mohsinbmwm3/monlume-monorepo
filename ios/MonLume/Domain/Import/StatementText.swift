@@ -67,7 +67,7 @@ struct StatementText: Equatable {
         let keep: Set<String> = ["statement", "date", "due", "payment", "total", "minimum", "min", "amount", "amt", "balance", "opening", "previous", "closing", "credit", "debit",
                                  "limit", "available", "card", "purchases", "charges", "payments", "credits", "transaction", "transactions", "details", "description", "narration",
                                  "withdrawal", "deposit", "period", "billing", "cycle", "from", "to", "cr", "dr", "rs", "inr", "interest", "gst", "fee", "emi", "reward", "points",
-                                 "particulars", "value", "cheque", "ref", "no", "outstanding", "cash", "new", "and", "of", "bank", "icici", "hsbc", "rbl", "federal", "scapia", "amazon", "pay",
+                                 "particulars", "value", "cheque", "ref", "no", "outstanding", "cash", "new", "and", "of", "bank", "icici", "hsbc", "rbl", "sbi", "federal", "scapia", "amazon", "pay",
                                  "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
         func hide(_ t: String) -> String {
             var out = "", word = ""

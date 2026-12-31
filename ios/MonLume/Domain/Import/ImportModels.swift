@@ -40,7 +40,7 @@ struct BankTransaction: Identifiable, Hashable, Codable {
 }
 
 enum Issuer: String, Codable, CaseIterable, Identifiable {
-    case iciciAmazonPay, scapiaFederal, hsbc, rbl, other
+    case iciciAmazonPay, scapiaFederal, hsbc, rbl, sbi, other
     var id: String { rawValue }
     var label: String {
         switch self {
@@ -48,6 +48,7 @@ enum Issuer: String, Codable, CaseIterable, Identifiable {
         case .scapiaFederal: "Scapia Federal Bank"
         case .hsbc: "HSBC"
         case .rbl: "RBL Bank"
+        case .sbi: "SBI Card"
         case .other: "Other bank"
         }
     }

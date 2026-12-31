@@ -31,7 +31,7 @@ struct StatementMail: Identifiable, Equatable {
         Bank(name: "HSBC", issuer: .hsbc, domains: ["hsbc.co.in", "hsbc.com", "hsbc.bank.in"]),
         Bank(name: "RBL Bank", issuer: .rbl, domains: ["rblbank.com", "rbl.bank.in"]),
         Bank(name: "HDFC Bank", issuer: .other, domains: ["hdfcbank.net", "hdfcbank.com", "hdfcbank.bank.in"]),
-        Bank(name: "State Bank of India", issuer: .other, domains: ["sbi.co.in", "sbicard.com", "sbi.bank.in"]),
+        Bank(name: "SBI", issuer: .sbi, domains: ["sbicard.com", "sbi.co.in", "sbi.bank.in"]),
         Bank(name: "Axis Bank", issuer: .other, domains: ["axisbank.com", "axis.bank.in"]),
         Bank(name: "Kotak Mahindra Bank", issuer: .other, domains: ["kotak.com", "kotak.bank.in"]),
     ]

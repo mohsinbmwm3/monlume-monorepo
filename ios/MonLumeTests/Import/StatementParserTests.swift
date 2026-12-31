@@ -35,6 +35,13 @@ final class StatementParserTests: XCTestCase {
         let s = try card(F.rbl)
         XCTAssertEqual(s.issuer, .rbl); XCTAssertEqual(s.lastFour, "2468"); XCTAssertEqual(s.lines.map(\.category), [.purchase, .annualFee, .gst]); XCTAssertEqual(s.minimumDue, .rupees(100)); XCTAssertEqual(s.difference, .zero)
     }
+    func testSBI() throws {
+        let s = try card(F.sbi)
+        XCTAssertEqual(s.issuer, .sbi); XCTAssertEqual(s.lastFour, "1357"); XCTAssertEqual(s.lines.map(\.direction), [.debit, .credit, .debit, .debit])
+        XCTAssertEqual(s.lines.first?.title, "EXAMPLE GROCERS PUNE")                 // the reference number is not part of the description
+        XCTAssertEqual(s.openingBalance, .rupees(2_000)); XCTAssertEqual(s.totalDue, .rupees(3_354)); XCTAssertEqual(s.minimumDue, .rupees(200)); XCTAssertEqual(s.difference, .zero)
+        XCTAssertEqual(day(s.statementDate), "2026-12-18"); XCTAssertEqual(day(s.dueDate), "2027-01-07")
+    }
     func testBankDirectionsComeFromTheRunningBalance() throws {
         guard case .bank(let b)? = StatementParser.parse(StatementText(plain: F.bank)) else { return XCTFail() }
         XCTAssertEqual(b.lines.map(\.direction), [.credit, .debit, .debit]); XCTAssertEqual(b.lastFour, "6789"); XCTAssertEqual(b.institution, "Example Cooperative Bank")
@@ -113,7 +120,7 @@ final class StatementParserTests: XCTestCase {
 final class StatementFileReaderTests: XCTestCase {
     typealias F = StatementFixtures
     func testAPDFParsesLikeItsText() throws {
-        for (name, text) in [("icici", F.icici), ("scapia", F.scapia), ("hsbc", F.hsbc), ("rbl", F.rbl)] {
+        for (name, text) in [("icici", F.icici), ("scapia", F.scapia), ("hsbc", F.hsbc), ("rbl", F.rbl), ("sbi", F.sbi)] {
             guard case .text(let t) = try StatementFileReader.read(F.pdf(text)), case .card(let a)? = StatementParser.parse(t), case .card(let b)? = StatementParser.parse(StatementText(plain: text)) else { XCTFail(name); continue }
             XCTAssertEqual(a.lines.map(\.amount), b.lines.map(\.amount), name); XCTAssertEqual(a.lines.map(\.title), b.lines.map(\.title), name)
             XCTAssertEqual([a.totalDue, a.minimumDue, a.openingBalance], [b.totalDue, b.minimumDue, b.openingBalance], name); XCTAssertEqual(a.dueDate, b.dueDate, name); XCTAssertEqual(a.difference, .zero, name)

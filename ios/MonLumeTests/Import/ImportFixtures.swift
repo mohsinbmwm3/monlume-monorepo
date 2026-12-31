@@ -63,6 +63,20 @@ enum StatementFixtures {
     02 Dec 2026  ANNUAL FEE  76.27
     02 Dec 2026  GST  13.73
     """
+    /// Each amount ends in D or C; a reference number can sit before the description.
+    static let sbi = """
+    SBI Card  Credit Card Statement
+    Statement Date  18-12-2026
+    Card No. XXXX-XXXX-XXXX-1357
+    Payment Due Date  07-01-2027
+    Previous Balance  2,000.00
+    Total Amount Due  3,354.00
+    Minimum Amount Due  200.00
+    22 Nov 2026  7412345678901234  EXAMPLE GROCERS PUNE  1,500.00 D
+    05 Dec 2026  PAYMENT RECEIVED  500.00 C
+    10 Dec 2026  FINANCE CHARGES  300.00 D
+    10 Dec 2026  IGST  54.00 D
+    """
     static let bank = """
     Example Cooperative Bank
     Account Number XXXXXXXX6789
