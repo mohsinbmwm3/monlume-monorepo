@@ -51,7 +51,7 @@ Status labels: **Verified locally**, **Awaiting AWS**, **Partial**, **Not implem
 | API1 Broken object-level authorization | Tenant id comes only from the verified `sub`; keys are tenant-prefixed; no scans; ids from other tenants resolve to nothing; export ids and cursors are bound to the subject. Tested. |
 | API2 Broken authentication | Delegated to Cognito and the gateway; handler re-validates claims; no custom auth. Signature verification awaits AWS. |
 | API3 Broken object property level authorization | Strict schemas reject unknown fields; server-owned fields (version, revision) cannot be set by clients. |
-| API4 Unrestricted resource consumption | Throttle 10 rps, Lambda concurrency cap, per-subject 120 per minute, body 128 KiB, batch 25, page 100, 5000 records, export 3 per day. Budgets and alarms are monitors, not caps. |
+| API4 Unrestricted resource consumption | Throttle 10 rps, Lambda concurrency cap, per-subject 120 per minute, body 128 KiB, batch 25, page 100, 10,000 records, export 3 per day. Budgets and alarms are monitors, not caps. |
 | API5 Broken function-level authorization | Per-route scopes, plus recent sign-in for sensitive routes; inventory test. |
 | API6 Unrestricted access to sensitive business flows | Export and deletion are rate-limited or need step-up; consent versioned. |
 | API7 SSRF | The API makes no outbound requests. |

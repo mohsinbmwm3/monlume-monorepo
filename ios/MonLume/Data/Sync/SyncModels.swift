@@ -42,6 +42,10 @@ struct SyncMetadata: Codable, Equatable {
     var initialUploadApproved = false
     /// The user has answered "upload existing data or download only". Until then nothing is sent or applied.
     var initialChoiceMade = false
+    /// What this server said it can store. Records and fields it doesn't list are kept on this device, because it would refuse them.
+    var serverFeatures: [String]?
+    /// Bank transactions need their own yes, on top of sync itself.
+    var includesBankTransactions: Bool?
     var epoch: Int?
     var cursor: String?
     var mirror: [String: Mirrored] = [:]
@@ -50,6 +54,11 @@ struct SyncMetadata: Codable, Equatable {
     var conflicts: [Conflict] = []
     var remoteOnly: [String: Data] = [:]
     var unsyncable: [String] = []     // local ids that can't be expressed on the wire
+
+    var wireOptions: RecordMapper.Options {
+        let f = Set(serverFeatures ?? [])
+        return .init(bankTransactions: includesBankTransactions == true && f.contains("bankTransactions"), statementDetails: f.contains("statementDetails"))
+    }
     var lastSyncAt: Date?
     var lastError: String?
     var wipePending = false

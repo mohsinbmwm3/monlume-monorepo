@@ -26,6 +26,22 @@
       }
     },
     {
+      "kind": "bankTransaction",
+      "recordId": "txn-everyday-1",
+      "data": {
+        "accountId": "acct-everyday",
+        "date": "2026-12-03",
+        "title": "RENT TRANSFER",
+        "amountMinor": "3000000",
+        "direction": "debit",
+        "category": "Bills",
+        "balanceAfterMinor": "28500000",
+        "sourceId": "src-bank-dec",
+        "currency": "INR",
+        "provenance": "verified"
+      }
+    },
+    {
       "kind": "creditCard",
       "recordId": "card-aurora",
       "data": {
@@ -69,7 +85,10 @@
         "title": "Aurora statement Dec 2026",
         "statementDate": "2026-12-15",
         "note": "",
-        "pageCount": 3
+        "pageCount": 3,
+        "contentSha256": "abababababababababababababababababababababababababababababababab",
+        "provider": "gmail",
+        "importedAt": "2026-12-16T04:30:00.000Z"
       }
     },
     {
@@ -208,7 +227,10 @@
             "provenance": "verified",
             "sourceRef": "p3 l1"
           }
-        ]
+        ],
+        "minimumDueMinor": "350000",
+        "creditLimitMinor": "20000000",
+        "availableLimitMinor": "13066500"
       }
     },
     {

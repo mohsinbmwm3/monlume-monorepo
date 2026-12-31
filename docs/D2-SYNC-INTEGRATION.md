@@ -42,7 +42,7 @@ Status: compiled with Xcode 26, tested in the simulator and exercised end to end
 
 ## Schema compatibility (summary)
 
-All 14 backend kinds round-trip in the shared fixture `contracts/records/records.v1.json` (19 records; every record passes the backend zod schemas and is canonical). iOS models: bankAccount (cash only), balanceSnapshot, creditCard, cardSnapshot, loan (card-linked), investmentHolding, valuationSnapshot, planAssumptions. Records iOS cannot model (extra bank accounts, balance history, non-card loans, corrections, statements, sourceDocuments, goals/netWorth as applicable) are preserved verbatim in `remoteOnly` and never modified. Known lossy points: wire dates are IST calendar dates (time of day lost); iOS rate % vs wire bps conversion; foreign wire fields carried from the last server copy.
+All 15 backend kinds round-trip in the shared fixture `contracts/records/records.v1.json` (20 records; every record passes the backend zod schemas and is canonical). iOS models: bankAccount (cash only), balanceSnapshot, creditCard, cardSnapshot, loan (card-linked), investmentHolding, valuationSnapshot, planAssumptions. Records iOS cannot model (extra bank accounts, balance history, non-card loans, corrections, statements, sourceDocuments, goals/netWorth as applicable) are preserved verbatim in `remoteOnly` and never modified. Known lossy points: wire dates are IST calendar dates (time of day lost); iOS rate % vs wire bps conversion; foreign wire fields carried from the last server copy.
 
 ## Backend findings (only the local mock server was changed)
 

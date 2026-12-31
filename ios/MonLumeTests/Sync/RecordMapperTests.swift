@@ -7,7 +7,7 @@ final class RecordMapperTests: XCTestCase {
     func testEveryKindInTheSharedContractRoundTripsToIdenticalJSON() throws {
         let raw = try XCTUnwrap(try JSONSerialization.jsonObject(with: Contract.bytes()) as? [String: Any])
         let objects = try XCTUnwrap(raw["records"] as? [[String: Any]]), typed = try Contract.records()
-        XCTAssertEqual(Set(typed.map(\.kind)), Set(RecordKind.allCases)); XCTAssertEqual(RecordKind.allCases.count, 14)
+        XCTAssertEqual(Set(typed.map(\.kind)), Set(RecordKind.allCases)); XCTAssertEqual(RecordKind.allCases.count, 15)
         for (o, t) in zip(objects, typed) {
             let mine = try JSONSerialization.jsonObject(with: RecordMapper.canonicalBytes(t.data)) as! NSDictionary
             XCTAssertEqual(mine, o["data"] as? NSDictionary, t.recordId)
@@ -20,7 +20,7 @@ final class RecordMapperTests: XCTestCase {
         let server = try Contract.keyed()
         var data = FinanceData.empty
         let remote = Set(RecordMapper.apply(server, to: &data))
-        let back = RecordMapper.toWire(data, prior: server, now: now)
+        let back = RecordMapper.toWire(data, prior: server, now: now)       // without the options: what is there must still not look deleted
         XCTAssertEqual(back.unsyncable, [])
         for (k, rec) in server where !remote.contains(k) { XCTAssertEqual(back.records[k], rec, k) }
         XCTAssertEqual(Set(back.records.keys).union(remote), Set(server.keys))

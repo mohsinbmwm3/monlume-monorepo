@@ -23,7 +23,9 @@
     "planPreview": false,
     "accountExport": true,
     "cloudDataDeletion": true,
-    "accountDeletion": true
+    "accountDeletion": true,
+    "bankTransactions": true,
+    "statementDetails": true
   },
   "schemaVersion": 1,
   "supportedSchemaVersions": [
@@ -33,6 +35,6 @@
     "maxMutationsPerBatch": 25,
     "maxRequestBytes": 131072,
     "maxPageSize": 100,
-    "maxRecords": 5000
+    "maxRecords": 10000
   }
 }

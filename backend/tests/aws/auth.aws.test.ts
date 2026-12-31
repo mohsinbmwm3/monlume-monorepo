@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 /**
- * REAL AWS verification. Skipped unless these are set, and never run by `npm test` in CI:
+ * REAL AWS verification. Skipped unless all of these are set. MONLUME_AWS_LIVE is a separate switch so that tokens left in a
+ * shell can't make an ordinary `npm test` call the deployed stack.
+ *   MONLUME_AWS_LIVE=1         run against the deployed stack
  *   MONLUME_AWS_API_URL        base URL of a deployed dev stack, e.g. https://abc.execute-api.us-east-1.amazonaws.com
  *   MONLUME_AWS_ACCESS_TOKEN   access token of a synthetic test user (scopes read+write only)
  *   MONLUME_AWS_ID_TOKEN       ID token of the same user
@@ -17,7 +19,7 @@ const EXPIRED = process.env.MONLUME_AWS_EXPIRED_TOKEN;
 const call = (path: string, token?: string, method = 'GET', body?: string) =>
   fetch(`${BASE}${path}`, { method, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { 'content-type': 'application/json' } : {}) }, ...(body ? { body } : {}) });
 
-describe.runIf(BASE && ACCESS && ID)('deployed stack: authentication at the real API Gateway boundary', () => {
+describe.runIf(process.env.MONLUME_AWS_LIVE === '1' && BASE && ACCESS && ID)('deployed stack: authentication at the real API Gateway boundary', () => {
   it('health is public; every other route rejects a missing token', async () => {
     expect((await call('/health')).status).toBe(200);
     for (const [m, p] of [['GET', '/v1/me'], ['POST', '/v1/sync/push'], ['GET', '/v1/overview'], ['DELETE', '/v1/account'], ['POST', '/v1/account/export']] as const) {

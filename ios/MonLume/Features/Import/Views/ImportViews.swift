@@ -223,7 +223,7 @@ private struct BankImportPreview: View {
                         if !p.duplicates.isEmpty { LabeledContent("Already recorded, skipped", value: "\(p.duplicates.count)") }
                         if !p.isNewest, s.closingBalance != nil { Text("A newer balance is already recorded, so this one is kept as history.").font(.footnote).foregroundStyle(Theme.secondaryText) }
                         ForEach(p.issues, id: \.self) { Label($0, systemImage: "exclamationmark.triangle").font(.footnote) }
-                        Text("Bank transactions stay on this device. The account and its balance are included in cloud sync if you turn it on.").font(.footnote).foregroundStyle(Theme.secondaryText)
+                        Text("If cloud sync is on, the account and its balance are included. Its transactions are only uploaded if you choose that separately.").font(.footnote).foregroundStyle(Theme.secondaryText)
                     }
                 case .failure(let e)?: Section { Text(e.userMessage).foregroundStyle(Theme.negative) }
                 case nil: EmptyView()

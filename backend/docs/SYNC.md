@@ -30,10 +30,31 @@ Sync is optional. A MonLume user can use the iOS app with no account; cloud sync
 1. A schema change adds a migration step and a fixture before it ships. Never rewrite stored records in place without a migration test.
 2. Change-log compaction is not implemented. Before enabling it, set `minRetainedRevision` atomically with the deletion and test the snapshot path against a stale cursor.
 3. A restore from PITR can move the server behind client cursors. That surfaces as 410 (cursor ahead), by design.
-4. Quotas: 25 mutations per push, 128 KiB body, page at most 100, 5000 records per tenant.
+4. Quotas: 25 mutations per push, 128 KiB body, page at most 100, 10,000 records per tenant.
 
 ## Known limits
 
 - The unique-statement check is a read-then-write.
 - Live export and snapshot are not point-in-time consistent; they are paged reads of live data and say so in their manifest.
 - Conflict resolution is manual (user choice). There is no field-level merge.
+
+## Imported records (added 31 Dec 2026, not deployed)
+
+`schemaVersion` stays 1: every addition is optional or a new kind. The deployed stack does not have them yet.
+
+| Need | Where it lives |
+|---|---|
+| Where a document came from, when, and duplicate detection | `sourceDocument.provider`, `importedAt`, `contentSha256` |
+| Minimum due, credit limit, available limit as printed | `statement.minimumDueMinor`, `creditLimitMinor`, `availableLimitMinor` (signed) |
+| Monthly history | Existing `statement` and `balanceSnapshot` records; history is calculated from them, not stored again |
+| Bank transactions | New kind `bankTransaction`, linked to `bankAccount` |
+| Card issuer and last four digits | Existing `creditCard.issuer` and `maskedSuffix` |
+| Import history, processing status, undo information, email state | Not in the contract. These describe one device and stay there |
+
+**Compatibility.** Schemas are strict, so an older server refuses unknown kinds and fields. `/v1/me` lists `bankTransactions` and `statementDetails` in `capabilities`, and the app sends neither unless it is listed. An app from before this change can't read `bankTransaction`; update every device before turning bank transactions on.
+
+**Consent.** Bank transactions are uploaded only after a second, separate choice in the app. Turning it off stops new uploads and does not delete earlier ones.
+
+**Never sent:** email messages, addresses or IDs, attachments, PDF files, file names, passwords, message text, Google tokens. Strict schemas refuse unknown fields.
+
+**Quota.** One ledger record per bank transaction. Four cards and two accounts at 80 rows a month are about 480 rows a month; card rows are stored inside their statement, so a year is roughly 1,900 bank transactions plus about 220 other records. If every row were its own record it would be about 5,900. The limit is therefore 10,000 (was 5,000). At 25 records per push and 120 requests a minute, 10,000 records need 400 pushes, a little over three minutes at best. `GET /v1/overview` loads all of a tenant's records, so its cost grows with this quota; measure it on the deployed stack before relying on it.

@@ -86,6 +86,8 @@ final class SyncService {
         try SupportedSchema.check(me.schemaVersion)
         if let id = store.sync?.accountID, id != me.user.userId { throw SyncServiceError.accountMismatch }
         guard me.user.status == "active" else { throw APIError.forbidden(.accountFrozen) }
+        let features = me.capabilities.filter(\.value).keys.sorted()
+        if var m = store.sync, m.serverFeatures != features { m.serverFeatures = features; try commit(m) }
         return me
     }
 
@@ -123,7 +125,7 @@ final class SyncService {
         var m = store.sync ?? SyncMetadata()
         if m.epoch != res.sync.epoch || m.isDownloadOnly { m.forgetServerState() }
         m.initialChoiceMade = false; m.initialUploadApproved = false          // turning sync on again always asks again
-        m.accountID = me.user.userId; m.enabled = res.sync.state == "enabled"; m.consentVersion = res.sync.consentVersion
+        m.serverFeatures = me.capabilities.filter(\.value).keys.sorted(); m.accountID = me.user.userId; m.enabled = res.sync.state == "enabled"; m.consentVersion = res.sync.consentVersion
         m.epoch = res.sync.epoch; m.wipePending = res.sync.wipePending; m.withdrawalPending = nil; m.lastError = nil
         activity = nil
         try commit(m)
@@ -146,6 +148,14 @@ final class SyncService {
         guard var m = store.sync, m.withdrawalPending == true else { return }
         m.withdrawalPending = nil
         try commit(m)
+    }
+
+    /// Bank transactions can be stored by this server. Older ones refuse them.
+    var canIncludeBankTransactions: Bool { store.sync?.serverFeatures?.contains("bankTransactions") == true }
+    /// A separate yes. Saying no later stops further uploads; ones already in the cloud stay until they or the cloud copy are deleted.
+    func includeBankTransactions(_ on: Bool) {
+        guard var m = store.sync, m.enabled, !on || canIncludeBankTransactions else { return }
+        m.includesBankTransactions = on; store.sync = m; store.save()
     }
 
     func approveInitialUpload(_ upload: Bool) {
@@ -408,7 +418,7 @@ final class SyncService {
     /// Whether this device's current value, plus the fields only the server has, is what the server holds.
     private func matchesLocal(_ server: WireRecord, key: String, _ m: SyncMetadata) -> Bool {
         var prior = SyncCapture.priorRecords(m); prior[key] = server
-        guard let mine = RecordMapper.toWire(store.data, prior: prior, tombstones: Set(m.tombstones), now: now()).records[key] else { return false }
+        guard let mine = RecordMapper.toWire(store.data, prior: prior, tombstones: Set(m.tombstones), now: now(), options: m.wireOptions).records[key] else { return false }
         return RecordMapper.hash(mine) == RecordMapper.hash(server)
     }
 
@@ -500,7 +510,7 @@ final class SyncService {
     /// `dropping` is a record the user agreed to remove here.
     private func rebuildLocal(_ m: inout SyncMetadata, before: SyncMetadata, dropping: String? = nil) {
         var recs = SyncCapture.priorRecords(m)
-        let local = RecordMapper.toWire(store.data, prior: SyncCapture.priorRecords(before), tombstones: Set(before.tombstones), now: now()).records
+        let local = RecordMapper.toWire(store.data, prior: SyncCapture.priorRecords(before), tombstones: Set(before.tombstones), now: now(), options: before.wireOptions).records
         // Only on this device so far. That includes one entered again under an id the cloud has retired: it can't sync, but it isn't lost.
         for (k, r) in local where recs[k] == nil && before.mirror[k] == nil && k != dropping { recs[k] = r }
         if m.initialUploadApproved {
@@ -515,7 +525,8 @@ final class SyncService {
         }
         for c in m.conflicts { recs[c.key] = c.operation == .delete ? nil : local[c.key] ?? recs[c.key] }
         var data = store.data
-        let remote = RecordMapper.apply(recs, to: &data)
+        let deleted = Set(before.mirror.keys).union(m.tombstones).union([dropping].compactMap { $0 }).subtracting(recs.keys)
+        let remote = RecordMapper.apply(recs, deleted: deleted, to: &data)
         m.remoteOnly = [:]
         for k in remote { if let b = m.mirror[k]?.json { m.remoteOnly[k] = b } }
         store.data = data

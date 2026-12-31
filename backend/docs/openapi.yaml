@@ -1869,6 +1869,64 @@ components:
         - asOf
         - provenance
       additionalProperties: false
+    BankTransactionData:
+      type: object
+      properties:
+        accountId:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$
+        date:
+          type: string
+          format: date
+          pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$
+        title:
+          type: string
+          minLength: 1
+          maxLength: 120
+        amountMinor:
+          type: string
+          pattern: ^-?(0|[1-9][0-9]{0,13}|100000000000000)$
+        direction:
+          type: string
+          enum:
+            - debit
+            - credit
+        category:
+          default: other
+          type: string
+          minLength: 1
+          maxLength: 40
+        balanceAfterMinor:
+          type: string
+          pattern: ^-?(0|[1-9][0-9]{0,13}|100000000000000)$
+        sourceId:
+          type: string
+          minLength: 1
+          maxLength: 64
+        currency:
+          default: INR
+          type: string
+          enum:
+            - INR
+            - USD
+            - EUR
+            - GBP
+        provenance:
+          type: string
+          enum:
+            - demo
+            - verified
+            - manual
+            - estimated
+            - unknown
+      required:
+        - accountId
+        - date
+        - title
+        - amountMinor
+        - direction
+        - provenance
+      additionalProperties: false
     CreditCardData:
       type: object
       properties:
@@ -2054,6 +2112,17 @@ components:
           type: integer
           minimum: 0
           maximum: 5000
+        provider:
+          type: string
+          enum:
+            - manual-import
+            - gmail
+            - account-aggregator
+            - bill-fetch
+        importedAt:
+          type: string
+          format: date-time
+          pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$
       required:
         - title
         - statementDate
@@ -2104,6 +2173,15 @@ components:
             - manual
             - estimated
             - unknown
+        minimumDueMinor:
+          type: string
+          pattern: ^-?(0|[1-9][0-9]{0,13}|100000000000000)$
+        creditLimitMinor:
+          type: string
+          pattern: ^-?(0|[1-9][0-9]{0,13}|100000000000000)$
+        availableLimitMinor:
+          type: string
+          pattern: ^-?(0|[1-9][0-9]{0,13}|100000000000000)$
         lines:
           maxItems: 250
           type: array
@@ -2529,6 +2607,7 @@ components:
       enum:
         - bankAccount
         - balanceSnapshot
+        - bankTransaction
         - creditCard
         - cardSnapshot
         - cardTransaction
@@ -2585,6 +2664,14 @@ components:
                   const: balanceSnapshot
                 data:
                   $ref: "#/components/schemas/BalanceSnapshotData"
+        - allOf:
+            - $ref: "#/components/schemas/MutationBase"
+            - type: object
+              properties:
+                kind:
+                  const: bankTransaction
+                data:
+                  $ref: "#/components/schemas/BankTransactionData"
         - allOf:
             - $ref: "#/components/schemas/MutationBase"
             - type: object

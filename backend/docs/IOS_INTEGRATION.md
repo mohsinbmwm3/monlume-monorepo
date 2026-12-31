@@ -72,7 +72,7 @@ All errors: `{"error":{"code","message","requestId","details?"}}`. Never display
 - `conflict`: show the user `serverRecord`, resend with `baseVersion = serverRecord.version` and a new `mutationId`.
 - Persist the pull cursor only after applying the page. Dedupe your own writes by `revision`.
 - 410 `RESYNC_REQUIRED`: clear the cursor, page `GET /v1/sync/snapshot` until `hasMore` is false, replace the server mirror, then pull from `resumeCursor`. After a cloud wipe (new `epoch`) the user must re-consent and re-upload from local data.
-- Limits: 25 mutations, 128 KiB body, page at most 100, 5000 records, 120 requests per minute.
+- Limits: 25 mutations, 128 KiB body, page at most 100, 10,000 records, 120 requests per minute.
 - Statements, corrections and source documents are insert-only.
 
 ## 6. Export and deletion

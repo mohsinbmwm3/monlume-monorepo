@@ -4,14 +4,14 @@ import Foundation
 // allows the field to be absent; encoding omits nil, so decode-then-encode reproduces the canonical JSON.
 
 enum RecordKind: String, Codable, CaseIterable {
-    case bankAccount, balanceSnapshot, creditCard, cardSnapshot, cardTransaction, sourceDocument, statement
+    case bankAccount, balanceSnapshot, bankTransaction, creditCard, cardSnapshot, cardTransaction, sourceDocument, statement
     case correction, loan, investmentHolding, valuationSnapshot, goal, netWorthSnapshot, planAssumptions
 
     /// Push order: a record must never be pushed before the records it references (the server checks references).
     var pushTier: Int {
         switch self {
         case .bankAccount, .creditCard, .sourceDocument, .investmentHolding, .goal, .planAssumptions, .netWorthSnapshot: return 0
-        case .balanceSnapshot, .cardSnapshot, .valuationSnapshot, .loan, .cardTransaction: return 1
+        case .balanceSnapshot, .bankTransaction, .cardSnapshot, .valuationSnapshot, .loan, .cardTransaction: return 1
         case .statement: return 2
         case .correction: return 3
         }
@@ -35,6 +35,18 @@ struct BalanceSnapshotData: Codable, Equatable {
     var asOf: APITimestamp
     var provenance: Provenance
     var sourceRef: String?
+}
+struct BankTransactionData: Codable, Equatable {
+    var accountId: String
+    var date: APIDate
+    var title: String
+    var amountMinor: MinorString
+    var direction: LineDirection
+    var category: String?
+    var balanceAfterMinor: MinorString?
+    var sourceId: String?
+    var currency: String?
+    var provenance: Provenance
 }
 struct CreditCardData: Codable, Equatable {
     var name: String
@@ -78,6 +90,8 @@ struct SourceDocumentData: Codable, Equatable {
     var note: String?
     var contentSha256: String?
     var pageCount: Int?
+    var provider: String?
+    var importedAt: APITimestamp?
 }
 struct StatementLineData: Codable, Equatable {
     var id: String
@@ -102,6 +116,9 @@ struct StatementData: Codable, Equatable {
     var printedClosingMinor: MinorString
     var sourceId: String
     var provenance: Provenance
+    var minimumDueMinor: MinorString?
+    var creditLimitMinor: MinorString?
+    var availableLimitMinor: MinorString?
     var lines: [StatementLineData]
 }
 struct CorrectionData: Codable, Equatable {
@@ -183,7 +200,7 @@ struct PlanAssumptionsData: Codable, Equatable {
 
 /// One typed record payload. Decoding dispatches on the kind, so a payload can never be read as the wrong type.
 enum WireRecord: Equatable {
-    case bankAccount(BankAccountData), balanceSnapshot(BalanceSnapshotData), creditCard(CreditCardData)
+    case bankAccount(BankAccountData), balanceSnapshot(BalanceSnapshotData), bankTransaction(BankTransactionData), creditCard(CreditCardData)
     case cardSnapshot(CardSnapshotData), cardTransaction(CardTransactionData), sourceDocument(SourceDocumentData)
     case statement(StatementData), correction(CorrectionData), loan(LoanData), investmentHolding(InvestmentHoldingData)
     case valuationSnapshot(ValuationSnapshotData), goal(GoalData), netWorthSnapshot(NetWorthSnapshotData), planAssumptions(PlanAssumptionsData)
@@ -192,6 +209,7 @@ enum WireRecord: Equatable {
         switch self {
         case .bankAccount: return .bankAccount
         case .balanceSnapshot: return .balanceSnapshot
+        case .bankTransaction: return .bankTransaction
         case .creditCard: return .creditCard
         case .cardSnapshot: return .cardSnapshot
         case .cardTransaction: return .cardTransaction
@@ -211,6 +229,7 @@ enum WireRecord: Equatable {
         switch kind {
         case .bankAccount: return .bankAccount(try container.decode(BankAccountData.self))
         case .balanceSnapshot: return .balanceSnapshot(try container.decode(BalanceSnapshotData.self))
+        case .bankTransaction: return .bankTransaction(try container.decode(BankTransactionData.self))
         case .creditCard: return .creditCard(try container.decode(CreditCardData.self))
         case .cardSnapshot: return .cardSnapshot(try container.decode(CardSnapshotData.self))
         case .cardTransaction: return .cardTransaction(try container.decode(CardTransactionData.self))
@@ -230,6 +249,7 @@ enum WireRecord: Equatable {
         switch self {
         case .bankAccount(let d): try container.encode(d)
         case .balanceSnapshot(let d): try container.encode(d)
+        case .bankTransaction(let d): try container.encode(d)
         case .creditCard(let d): try container.encode(d)
         case .cardSnapshot(let d): try container.encode(d)
         case .cardTransaction(let d): try container.encode(d)

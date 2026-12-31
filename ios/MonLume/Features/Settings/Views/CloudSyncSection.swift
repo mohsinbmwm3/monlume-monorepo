@@ -71,6 +71,10 @@ struct CloudSyncSection: View {
         if sync.canSignIn, [SyncPhase.failed(.notSignedIn), .failed(.signInAgain)].contains(sync.phase) { Button("Sign in") { run { try await sync.signIn(); sync.syncNow() } } }
         Button(sync.isBusy ? "Syncing…" : "Sync now") { sync.syncNow() }.disabled(sync.isBusy)
         if sync.isBusy { Button("Cancel", role: .destructive) { sync.cancel() } }
+        if sync.canIncludeBankTransactions, m?.initialUploadApproved == true, !store.data.bankTransactions.isEmpty || m?.includesBankTransactions == true {
+            Toggle("Include bank transactions", isOn: Binding { m?.includesBankTransactions == true } set: { sync.includeBankTransactions($0) })
+            Text("Off by default. The service can read what it stores. Turning this off stops further uploads but doesn't remove earlier ones.").font(.footnote).foregroundStyle(Theme.secondaryText)
+        }
         ForEach(m?.conflicts ?? []) { c in conflictRow(sync, c) }
         if let url = exportURL {
             ShareLink("Share cloud export", item: url)
@@ -138,6 +142,7 @@ struct CloudSyncSection: View {
         case .creditCard(let x)?: return x.name
         case .cardSnapshot(let x)?: return "\(store.data.cards.first { $0.id == x.cardId }?.name ?? "Card") balances"
         case .cardTransaction(let x)?: return x.title
+        case .bankTransaction(let x)?: return x.title
         case .sourceDocument(let x)?: return x.title
         case .statement(let x)?: return "Statement ending \(x.periodEnd.string)"
         case .loan(let x)?: return x.name

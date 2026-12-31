@@ -5,7 +5,7 @@ Implemented and tested locally (in-memory and DynamoDB-compatible endpoint). Not
 | Data | Where | Retention |
 | --- | --- | --- |
 | Financial records and tombstones | Data table `REC#` | Until account deletion |
-| Change log | Data table `CHG#` | Preserved in Phase 1 (bounded by 5000-record quota per tenant). Compaction needs a full-resync protocol first (`minRetainedRevision` + 410) |
+| Change log | Data table `CHG#` | Preserved in Phase 1 (bounded by 10,000-record quota per tenant). Compaction needs a full-resync protocol first (`minRetainedRevision` + 410) |
 | Idempotency entries | Ops table | 90 days via TTL; documented retry horizon |
 | Rate counters | Ops table | Minutes (per-minute limiter) to 2 days (export counter) via TTL |
 | Export jobs | Ops table | Valid 24 hours, then `EXPORT_EXPIRED`; removed on wipe or deletion |

@@ -60,6 +60,8 @@ const exportQuery = z.strictObject({ cursor: z.string().max(400).optional(), lim
 const CAPABILITIES = {
   localFirst: true, syncOptIn: true, sync: true, overview: true, auditCharges: true, reconciliation: true, costOfCredit: true,
   planPreview: false, accountExport: true, cloudDataDeletion: true, accountDeletion: true,
+  // Clients must not send these to a server that doesn't list them: schemas are strict, so an older server would reject the record.
+  bankTransactions: true, statementDetails: true,
 } as const;
 
 const dayKey = (d: Date) => d.toISOString().slice(0, 10);

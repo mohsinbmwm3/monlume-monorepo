@@ -19,7 +19,7 @@ export const DEFAULT_LIMITS = {
   maxBodyBytes: 128 * 1024,
   maxMutationsPerBatch: 25,
   maxPageSize: 100,
-  maxRecordsPerTenant: 5000,
+  maxRecordsPerTenant: 10_000,
   requestsPerMinutePerSubject: 120,
 } as const;
 

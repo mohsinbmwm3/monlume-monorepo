@@ -147,7 +147,7 @@ struct FinanceData: Equatable, Codable {
     var statements: [Statement] = []
     var bankAccounts: [BankAccount] = []
     var balances: [AccountBalance] = []
-    var bankTransactions: [BankTransaction] = []      // this device only
+    var bankTransactions: [BankTransaction] = []      // synced only with a separate yes
     var imports: [ImportRecord] = []                  // this device only
     /// Where the current card and cash figures came from, by `BalanceOrigin` key. This device only.
     var origins: [String: BalanceOrigin] = [:]

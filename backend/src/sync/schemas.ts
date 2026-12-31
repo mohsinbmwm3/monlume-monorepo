@@ -57,6 +57,23 @@ export const balanceSnapshotData = z.strictObject({
   sourceRef: text(200).optional(),
 });
 
+/**
+ * iOS `BankTransaction`. Uploaded only when the user turns it on separately from sync itself.
+ * Not insert-only: the user can change the category.
+ */
+export const bankTransactionData = z.strictObject({
+  accountId: id,
+  date: isoDate,
+  title: text(120),
+  amountMinor: minorPositive,
+  direction: z.enum(['debit', 'credit']),
+  category: text(40).default('other'),
+  balanceAfterMinor: minorSigned.optional(),
+  sourceId: text(64).optional(),
+  currency: currencyDefaultInr,
+  provenance,
+});
+
 /** iOS `CardAccount` identity part (name). The monetary position lives in `cardSnapshot`. */
 export const creditCardData = z.strictObject({
   name: text(80),
@@ -112,6 +129,9 @@ export const sourceDocumentData = z.strictObject({
   /** SHA-256 hex of the file the user imported (not the file itself; raw PDFs are never stored). */
   contentSha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   pageCount: z.number().int().min(0).max(5000).optional(),
+  /** How the document reached the app, and when it was imported. Never the email, its address or the file name. */
+  provider: z.enum(['manual-import', 'gmail', 'account-aggregator', 'bill-fetch']).optional(),
+  importedAt: timestamp.optional(),
 });
 
 const statementLine = z.strictObject({
@@ -140,6 +160,11 @@ export const statementData = z
     printedClosingMinor: minorSigned,
     sourceId: text(64),
     provenance,
+    /** As printed. Absent means not printed or not read, never zero. */
+    minimumDueMinor: minorNonNeg.optional(),
+    creditLimitMinor: minorNonNeg.optional(),
+    /** Signed: an over-limit card has a negative available limit. */
+    availableLimitMinor: minorSigned.optional(),
     lines: z.array(statementLine).max(250),
   })
   .superRefine((v, ctx) => {
@@ -255,6 +280,7 @@ export const planAssumptionsData = z.strictObject({
 export const RECORD_SCHEMAS = {
   bankAccount: bankAccountData,
   balanceSnapshot: balanceSnapshotData,
+  bankTransaction: bankTransactionData,
   creditCard: creditCardData,
   cardSnapshot: cardSnapshotData,
   cardTransaction: cardTransactionData,
@@ -280,6 +306,7 @@ export const IMMUTABLE_KINDS: ReadonlySet<RecordKind> = new Set<RecordKind>(['st
 export const REFERENCES: Record<RecordKind, { field: string; target: RecordKind }[]> = {
   bankAccount: [],
   balanceSnapshot: [{ field: 'accountId', target: 'bankAccount' }],
+  bankTransaction: [{ field: 'accountId', target: 'bankAccount' }],
   creditCard: [],
   cardSnapshot: [{ field: 'cardId', target: 'creditCard' }],
   cardTransaction: [{ field: 'cardId', target: 'creditCard' }, { field: 'linkedEntryId', target: 'cardTransaction' }],

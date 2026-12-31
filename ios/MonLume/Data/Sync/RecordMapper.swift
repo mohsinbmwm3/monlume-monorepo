@@ -19,6 +19,12 @@ enum RecordMapper {
         var unsyncable: [String] = []                  // domain ids that can't be expressed on the wire
     }
 
+    /// What may be sent beyond the records every server accepts.
+    struct Options: Equatable { var bankTransactions = false, statementDetails = false }
+
+    /// The contract's list. Anything else would be refused.
+    private static let documentProviders: Set = ["manual-import", "gmail", "account-aggregator", "bill-fetch"]
+
     static func key(_ kind: RecordKind, _ id: String) -> String { "\(kind.rawValue)/\(id)" }
     static func split(_ key: String) -> (RecordKind, String)? {
         guard let slash = key.firstIndex(of: "/"), let k = RecordKind(rawValue: String(key[..<slash])) else { return nil }
@@ -60,7 +66,7 @@ enum RecordMapper {
 
     /// `prior` holds the last server copy of each record (for fields iOS doesn't own). Snapshot-type records whose content changed get
     /// `now` as their timestamp; unchanged ones keep theirs, so nothing churns. `tombstones` are ids that must never be reused.
-    static func toWire(_ data: FinanceData, prior: [String: WireRecord], tombstones: Set<String> = [], now: Date) -> Output {
+    static func toWire(_ data: FinanceData, prior: [String: WireRecord], tombstones: Set<String> = [], now: Date, options: Options = Options()) -> Output {
         var out = Output()
         func add(_ kind: RecordKind, _ id: String, _ rec: WireRecord) { out.records[key(kind, id)] = rec }
         func ok(_ id: String) -> Bool { if OpaqueID.isValid(id) { return true }; out.unsyncable.append(id); return false }
@@ -103,10 +109,19 @@ enum RecordMapper {
             add(.balanceSnapshot, b.id, .balanceSnapshot(bal))
         }
 
+        // One that is already in the cloud stays managed even if the option is off here: leaving it out would read as a deletion.
+        for t in data.bankTransactions where (options.bankTransactions || prior[key(.bankTransaction, t.id)] != nil) && ok(t.id) {
+            var txn = BankTransactionData(accountId: t.accountID, date: d(t.date), title: t.title, amountMinor: ms(t.amount), direction: t.direction, category: t.category,
+                                          balanceAfterMinor: t.balanceAfter.map(ms), sourceId: t.sourceID.isEmpty ? nil : t.sourceID, currency: "INR", provenance: t.provenance)
+            if case .bankTransaction(let p)? = prior[key(.bankTransaction, t.id)] { txn.currency = p.currency; if p.category == nil, t.category == "other" { txn.category = nil } }
+            add(.bankTransaction, t.id, .bankTransaction(txn))
+        }
+
         for c in data.cards where ok(c.id) {
             var card = CreditCardData(name: c.name, issuer: nil, maskedSuffix: nil, currency: "INR", limitGroupId: nil)
             var known = false
             if case .creditCard(let p)? = prior[key(.creditCard, c.id)] { card = p; card.name = c.name; known = true }
+            card.issuer = c.issuer?.label ?? card.issuer; card.maskedSuffix = c.lastFour ?? card.maskedSuffix
             add(.creditCard, c.id, .creditCard(card))
 
             var snap = CardSnapshotData(cardId: c.id, currency: "INR", creditLimitMinor: c.limit.map(ms), remainingBilledMinor: ms(c.remainingBilled),
@@ -140,8 +155,11 @@ enum RecordMapper {
         }
 
         for s in data.sources where ok(s.id) {
-            var doc = SourceDocumentData(title: s.title, statementDate: d(s.statementDate), note: s.note, contentSha256: nil, pageCount: nil)
-            if case .sourceDocument(let p)? = prior[key(.sourceDocument, s.id)] { doc.contentSha256 = p.contentSha256; doc.pageCount = p.pageCount }
+            var doc = SourceDocumentData(title: s.title, statementDate: d(s.statementDate), note: s.note, contentSha256: s.contentSHA256, pageCount: nil)
+            if case .sourceDocument(let p)? = prior[key(.sourceDocument, s.id)] { 
+                // Source data can't be edited once it is there.
+                doc.contentSha256 = p.contentSha256; doc.pageCount = p.pageCount; doc.provider = p.provider; doc.importedAt = p.importedAt
+            } else if options.statementDetails, let r = data.imports.first(where: { $0.id == s.id }) { doc.provider = Self.documentProviders.contains(r.providerID) ? r.providerID : nil; doc.importedAt = ts(r.importedAt) }
             add(.sourceDocument, s.id, .sourceDocument(doc))
         }
 
@@ -151,10 +169,16 @@ enum RecordMapper {
                                   direction: l.direction, category: l.category, provenance: l.provenance, sourceRef: l.sourceRef,
                                   linkedLineId: l.linkedLineID)
             }
-            add(.statement, st.id, .statement(StatementData(cardId: st.cardID, currency: "INR", periodStart: d(st.periodStart), periodEnd: d(st.periodEnd),
+            var stored = StatementData(cardId: st.cardID, currency: "INR", periodStart: d(st.periodStart), periodEnd: d(st.periodEnd),
                                                             dueDate: st.dueDate.map(d), openingMinor: ms(st.openingBalance),
                                                             printedClosingMinor: ms(st.printedClosingBalance), sourceId: st.sourceID,
-                                                            provenance: st.provenance, lines: lines)))
+                                                            provenance: st.provenance, lines: lines)
+            if case .statement(let p)? = prior[key(.statement, st.id)] {
+                stored.minimumDueMinor = p.minimumDueMinor; stored.creditLimitMinor = p.creditLimitMinor; stored.availableLimitMinor = p.availableLimitMinor
+            } else if options.statementDetails {
+                stored.minimumDueMinor = st.minimumDue.map(ms); stored.creditLimitMinor = st.creditLimit.map(ms); stored.availableLimitMinor = st.availableLimit.map(ms)
+            }
+            add(.statement, st.id, .statement(stored))
         }
 
         for p in data.emiPlans where ok(p.id) {
@@ -218,11 +242,12 @@ enum RecordMapper {
     /// Domain collections are rebuilt from `records` (the full mirror of live server records); local-only data
     /// (anything not on the server yet) must be merged by the caller via the outbox, not here.
     @discardableResult
-    static func apply(_ records: [String: WireRecord], to data: inout FinanceData) -> [String] {
+    static func apply(_ records: [String: WireRecord], deleted: Set<String> = [], to data: inout FinanceData) -> [String] {
         var remoteOnly: [String] = []
         func date(_ a: APIDate) -> Date { a.date }
         var cards: [CardAccount] = [], entries: [LedgerEntry] = [], sources: [SourceDocument] = [], statements: [Statement] = []
         var emis: [EMIPlan] = [], holdings: [Holding] = [], goals: [Goal] = [], snaps: [NetWorthSnapshot] = []
+        var bankTransactions: [BankTransaction] = []
         var cashRecord: BalanceSnapshotData?, accounts: [BankAccount] = [], balances: [AccountBalance] = []
         let positions = latestCardSnapshots(records), valuations = latestValuations(records)
         func foreignCard(_ id: String) -> Bool { if case .creditCard(let c)? = records[key(.creditCard, id)] { return !isINR(c.currency) }; return false }
@@ -239,7 +264,8 @@ enum RecordMapper {
                 cards.append(CardAccount(id: id, name: c.name, limit: s?.creditLimitMinor?.money,
                                          remainingBilled: s?.remainingBilledMinor?.money ?? .zero, postedUnbilled: s?.postedUnbilledMinor?.money ?? .zero,
                                          futureEMIPrincipal: s?.futureEmiPrincipalMinor?.money ?? .zero, pending: s?.pendingMinor?.money ?? .zero,
-                                         dueDate: s?.dueDate.map(date), provenance: s?.provenance ?? .unknown))
+                                         dueDate: s?.dueDate.map(date), provenance: s?.provenance ?? .unknown,
+                                         issuer: Issuer.allCases.first { $0.label == c.issuer } ?? data.cards.first { $0.id == id }?.issuer, lastFour: c.maskedSuffix))
             case .cardSnapshot(let s):
                 if positions[s.cardId]?.id != id || !modelledCard(s.cardId) { remoteOnly.append(k) }
             case .investmentHolding(let h):
@@ -256,6 +282,10 @@ enum RecordMapper {
                     balances.append(AccountBalance(id: id, accountID: b.accountId, asOf: b.asOf.date, amount: b.balanceMinor.money, provenance: b.provenance, sourceID: b.sourceRef ?? "",
                                                    isAvailable: b.balanceType == "available", adjustment: known?.amount == b.balanceMinor.money ? known?.adjustment : nil))
                 } else { remoteOnly.append(k) }
+            case .bankTransaction(let t):
+                guard isINR(t.currency), modelledAccount(t.accountId) else { remoteOnly.append(k); break }
+                bankTransactions.append(BankTransaction(id: id, accountID: t.accountId, date: date(t.date), title: t.title, amount: t.amountMinor.money, direction: t.direction,
+                                                        category: t.category ?? "other", balanceAfter: t.balanceAfterMinor?.money, sourceID: t.sourceId ?? "", provenance: t.provenance))
             case .bankAccount(let a):
                 if modelledAccount(id) { accounts.append(BankAccount(id: id, institution: a.institutionName, name: a.displayName, lastFour: a.lastFour, type: a.accountType ?? "savings")) }
                 else if id != cashAccountID { remoteOnly.append(k) }
@@ -264,16 +294,18 @@ enum RecordMapper {
                 entries.append(LedgerEntry(id: id, cardID: t.cardId, date: date(t.date), title: t.title, amount: t.amountMinor.money, kind: t.kind,
                                            category: t.category ?? "other", sourceID: t.sourceId ?? "", provenance: t.provenance))
             case .sourceDocument(let s):
-                sources.append(SourceDocument(id: id, title: s.title, statementDate: date(s.statementDate), note: s.note ?? ""))
+                sources.append(SourceDocument(id: id, title: s.title, statementDate: date(s.statementDate), note: s.note ?? "", contentSHA256: s.contentSha256 ?? data.sources.first { $0.id == id }?.contentSHA256))
             case .statement(let s):
                 guard isINR(s.currency), !foreignCard(s.cardId) else { remoteOnly.append(k); break }
                 let lines = s.lines.map { l in
                     StatementLine(id: l.id, statementID: id, cardID: l.cardId, date: date(l.date), title: l.title, amount: l.amountMinor.money,
                                   direction: l.direction, category: l.category, provenance: l.provenance, sourceRef: l.sourceRef ?? "", linkedLineID: l.linkedLineId)
                 }
+                let local = data.statements.first { $0.id == id }           // has the details if the server was too old for them
                 statements.append(Statement(id: id, cardID: s.cardId, periodStart: date(s.periodStart), periodEnd: date(s.periodEnd), dueDate: s.dueDate.map(date),
                                             openingBalance: s.openingMinor.money, printedClosingBalance: s.printedClosingMinor.money, sourceID: s.sourceId,
-                                            provenance: s.provenance, lines: lines))
+                                            provenance: s.provenance, lines: lines, minimumDue: s.minimumDueMinor?.money ?? local?.minimumDue,
+                                            creditLimit: s.creditLimitMinor?.money ?? local?.creditLimit, availableLimit: s.availableLimitMinor?.money ?? local?.availableLimit))
             case .correction: remoteOnly.append(k)
             case .loan(let l):
                 if let cardID = l.cardId, isINR(l.currency), !foreignCard(cardID) {
@@ -306,8 +338,9 @@ enum RecordMapper {
         data.emiPlans = ordered(emis, like: data.emiPlans); data.holdings = ordered(holdings, like: data.holdings)
         data.goals = ordered(goals, like: data.goals); data.snapshots = ordered(snaps, like: data.snapshots)
         data.bankAccounts = ordered(accounts, like: data.bankAccounts); data.balances = ordered(balances, like: data.balances)
-        // Bank transactions never leave the device that imported them; they go when their account does.
-        data.bankTransactions.removeAll { t in !accounts.contains { $0.id == t.accountID } }
+        // Ones that were never sent stay as they are; they go when their account does. One deleted on another device goes here too.
+        data.bankTransactions.removeAll { t in !accounts.contains { $0.id == t.accountID } || records[key(.bankTransaction, t.id)] != nil || deleted.contains(key(.bankTransaction, t.id)) }
+        data.bankTransactions += bankTransactions.sorted { ($0.date, $0.id) < ($1.date, $1.id) }
         return remoteOnly.sorted()
     }
 
@@ -327,6 +360,7 @@ enum RecordMapper {
         switch rec {
         case .bankAccount(var x): x.currency = x.currency ?? "INR"; x.accountType = x.accountType ?? "savings"; r = .bankAccount(x)
         case .balanceSnapshot(var x): x.asOf = epoch; x.currency = x.currency ?? "INR"; r = .balanceSnapshot(x)
+        case .bankTransaction(var x): x.currency = x.currency ?? "INR"; x.category = x.category ?? "other"; r = .bankTransaction(x)
         case .creditCard(var x): x.currency = x.currency ?? "INR"; r = .creditCard(x)
         case .cardSnapshot(var x): x.asOf = epoch; x.currency = x.currency ?? "INR"; r = .cardSnapshot(x)
         case .cardTransaction(var x): x.currency = x.currency ?? "INR"; x.category = x.category ?? "other"; r = .cardTransaction(x)
@@ -394,6 +428,9 @@ extension FinanceData {
         case .balanceSnapshot:
             guard let i = balances.firstIndex(where: { $0.id == old }) else { return false }
             balances[i].id = new
+        case .bankTransaction:
+            guard let i = bankTransactions.firstIndex(where: { $0.id == old }) else { return false }
+            bankTransactions[i].id = new
         case .cardSnapshot, .valuationSnapshot, .correction, .planAssumptions: return false
         }
         return true

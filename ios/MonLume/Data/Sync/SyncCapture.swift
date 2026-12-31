@@ -19,7 +19,7 @@ enum SyncCapture {
         guard meta.enabled, meta.initialUploadApproved, meta.wipePending == false else { return }
         let prior = priorRecords(meta)
         let tomb = Set(meta.tombstones)
-        let out = RecordMapper.toWire(data, prior: prior, tombstones: tomb, now: now)
+        let out = RecordMapper.toWire(data, prior: prior, tombstones: tomb, now: now, options: meta.wireOptions)
         var unsyncable = Set(out.unsyncable)
         let conflicted = Set(meta.conflicts.map(\.key))
 

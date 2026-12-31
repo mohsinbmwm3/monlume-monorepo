@@ -16,6 +16,7 @@ final class FakeSyncServer: HTTPTransport {
     var cursorKey = "k1"
     var pageSize = 100
     var requiredConsent = 1
+    var features: [String: Bool] = ["sync": true]          // an older server unless a test says otherwise
     // Faults
     var offline = false
     var loseAnswers = 0                       // the next N pushes are applied, but the answer never arrives
@@ -66,7 +67,7 @@ final class FakeSyncServer: HTTPTransport {
 
         switch what {
         case "GET /v1/me":
-            return try reply(200, ["user": ["userId": user, "status": t.status, "createdAt": stamp], "sync": sync(), "capabilities": ["sync": true], "schemaVersion": 1,
+            return try reply(200, ["user": ["userId": user, "status": t.status, "createdAt": stamp], "sync": sync(), "capabilities": features, "schemaVersion": 1,
                                    "supportedSchemaVersions": [1], "limits": ["maxMutationsPerBatch": 25, "maxRequestBytes": 131072, "maxPageSize": 100, "maxRecords": 5000]])
         case "PUT /v1/sync/consent":
             if t.wipePending { return try fail(409, "WIPE_IN_PROGRESS") }

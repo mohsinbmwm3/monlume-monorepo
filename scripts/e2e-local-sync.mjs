@@ -26,7 +26,7 @@ async function api(who, method, path, body, extraHeaders = {}) {
 function check(name, cond, detail = '') { results.push({ name, ok: !!cond, detail }); if (!cond) { failed++; console.error('FAIL', name, detail); } else console.log('ok  ', name); }
 
 const TIERS = [['bankAccount', 'creditCard', 'sourceDocument', 'investmentHolding', 'goal', 'planAssumptions', 'netWorthSnapshot', 'loan:nocard'],
-  ['balanceSnapshot', 'cardSnapshot', 'cardTransaction:nolink', 'valuationSnapshot', 'loan:card'],
+  ['balanceSnapshot', 'bankTransaction', 'cardSnapshot', 'cardTransaction:nolink', 'valuationSnapshot', 'loan:card'],
   ['cardTransaction:link', 'statement'], ['correction']];
 function tierOf(r) {
   const k = r.kind === 'loan' ? (r.data.cardId ? 'loan:card' : 'loan:nocard') : r.kind === 'cardTransaction' ? (r.data.linkedEntryId ? 'cardTransaction:link' : 'cardTransaction:nolink') : r.kind;

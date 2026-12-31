@@ -25,7 +25,7 @@ struct AccountBalance: Identifiable, Hashable, Codable {
     var adjustment: Money? = nil
 }
 
-/// A bank transaction. Stored on this device only: the cloud contract has no record type for it.
+/// A bank transaction. Stays on this device unless the user separately chooses to include it in cloud sync.
 struct BankTransaction: Identifiable, Hashable, Codable {
     var id: String
     var accountID: String
