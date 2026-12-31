@@ -8,7 +8,8 @@ struct FPScroll<Content: View>: View {
     @ViewBuilder var content: () -> Content
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 24) { content() }
+            // Not lazy: with a lazy grid inside, scrolling could make SwiftUI re-measure forever and freeze the app. Pages have few sections.
+            VStack(alignment: .leading, spacing: 24) { content() }
                 .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 32)
                 .frame(maxWidth: 920).frame(maxWidth: .infinity)
         }
