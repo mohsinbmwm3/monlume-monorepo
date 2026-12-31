@@ -8,7 +8,7 @@ Status on 31 Dec 2026, branch `feature/d2-sync-integration`. All testing used fi
 |---|---|
 | Installing on your iPhone with fictional data | Yes, after you pick a signing team |
 | Real statements, on the device only | Not yet: needs the iPhone checks and your recovery decision |
-| Real data with cloud sync | No: signed-in tests against AWS haven't been run |
+| Real data with cloud sync | Not yet: live AWS tests passed, but still needs alarm email confirmation, iPhone checks, real statement checks, MFA, and enabling Release real-data entry |
 
 ## Test results
 
@@ -17,6 +17,7 @@ Status on 31 Dec 2026, branch `feature/d2-sync-integration`. All testing used fi
 | iOS suite with both local servers | 316 passed, 0 skipped |
 | Backend suite | 354 passed, 20 skipped (they need DynamoDB Local or AWS). One test timed out in an earlier run alongside other suites |
 | Backend suite with DynamoDB Local | 365 passed, 9 skipped (the signed-in AWS tests) |
+| Live AWS auth suite (`tests/aws/auth.aws.test.ts`) | 8 passed, 1 skipped (10-minute expired-token wait) |
 | Wire contract, module boundaries, secret scan | Pass |
 | Git history scan (keys, tokens, private keys, document files) | No findings; pattern-based only |
 | Debug build for a device (unsigned) | Succeeds |
@@ -31,19 +32,19 @@ Status on 31 Dec 2026, branch `feature/d2-sync-integration`. All testing used fi
 - Cognito refuses an unknown redirect, the implicit flow, unknown scopes, plain PKCE, and made-up codes or refresh tokens.
 - In the simulator, the app opens the real Cognito sign-in page, and cancelling it changes nothing.
 
-**Not run.** The AWS session expired before test accounts could be created.
+**Verified, signed in (two dedicated fictional test accounts, both deleted afterwards)**
 
 | Check | Tested locally | On AWS |
 |---|---|---|
-| Sign-in with PKCE, sign-out | With stand-ins | Not run |
-| Token expiry and rotation | With stand-ins | Not run |
-| Account switching and isolation | Local backend | Not run |
-| Scope enforcement with a real token | Local backend | Not run |
-| Recent sign-in for export, wipe and deletion | Local backend | Not run |
-| Consent, upload, download, two devices | Local backend | Not run |
-| Export, wipe, account deletion | Local backend | Not run |
-
-One question only AWS can answer: whether `auth_time` stays fixed when a token is refreshed. The recent sign-in rule depends on it.
+| Sign-in with PKCE (S256), sign-out (`/oauth2/revoke`) | With stand-ins | **Passed** |
+| Refresh-token rotation and rejection after 10 s grace | With stand-ins | **Passed** (`invalid_grant` after 12 s) |
+| `auth_time` stability across refresh | Not testable locally | **Passed** (`auth_time` unchanged on refresh) |
+| Protected API authorization & ID-token rejection (`auth.aws.test.ts`) | Local backend | **Passed** (8 passed, 1 skipped) |
+| Scope enforcement at API Gateway (`read+write` denied export/delete) | Local backend | **Passed** (403) |
+| Recent sign-in (`prompt=login`) for export, wipe and account deletion | Local backend | **Passed** |
+| Consent, push, two-device snapshot/pull, overview | Local backend | **Passed** |
+| Account isolation (two distinct Cognito users) | Local backend | **Passed** (0 cross-account records) |
+| Step-up export, cloud wipe (`wipePending: true`), account deletion (`403 ACCOUNT_FROZEN`) | Local backend | **Passed** |
 
 ## Security and data integrity
 
@@ -64,10 +65,11 @@ One question only AWS can answer: whether `auth_time` stays fixed when a token i
 
 **Remaining, by design or awaiting a decision**
 
-- **Vault recovery (your decision).** The key exists only on the phone. Losing or erasing the phone, or deleting the app, loses everything that
-  isn't in the cloud. Options: accept that, an encrypted backup file, or a recovery code.
-- **Old plaintext file (your decision).** `monlume-state.json` from before the vault stays after migration, protected by iOS file protection only.
-  It isn't deleted without approval. A fresh install that has only ever held demo data has nothing sensitive in it.
+- **Vault recovery (decided: cloud backup).** You chose cloud backup for device-loss recovery. Note that cloud sync is server-readable
+  (encrypted in transit and at rest with KMS, not end-to-end encrypted), and local-only records (bank transactions, import history) are not
+  included in cloud sync yet.
+- **Old plaintext file (undecided; kept for now).** `monlume-state.json` from before the vault stays after migration, protected by iOS file
+  protection only. It will not be deleted without your explicit approval.
 - **Exports are readable files** once shared. Until then they sit in the app's temporary folder with iOS file protection.
 - **Shared statements.** iOS puts a copy in the app's Inbox. It is deleted once read; if the app is killed first, it stays there.
 - **Face ID.** The key accepts Face ID or the passcode, so anyone with the passcode can open the vault. Adding a new face doesn't lock you out.
@@ -139,14 +141,11 @@ Fictional data first. Stop at the first failure.
 
 ## Before real data can be synced
 
-1. Sign in to AWS again and run the signed-in tests with two fictional accounts.
-2. Confirm that `auth_time` doesn't move on refresh.
-3. Confirm the alarm email subscription.
-4. Pass the iPhone checklist.
-5. Check each issuer's parser against a real statement on the phone.
-6. Decide on vault recovery and the old plaintext file.
-7. Decide whether you accept that the service can read synced data.
-8. Turn on MFA for your own account.
-9. Allow real data in the build: `AppConfig.realDataEntryEnabled` is off in Release on purpose.
+1. Confirm the alarm email subscription.
+2. Pass the iPhone checklist.
+3. Check each issuer's parser against a real statement on the phone.
+4. Decide whether to delete the old plaintext file (`monlume-state.json`) after migration.
+5. Turn on MFA for your own account.
+6. Allow real data in the build: `AppConfig.realDataEntryEnabled` is off in Release on purpose.
 
-Gmail and the other new sources (Part B) wait for items 1 and 2.
+The AWS and security verification gates for Part B (Gmail ingestion, historical financial intelligence, backend alignment, SMS parsing) are now satisfied.

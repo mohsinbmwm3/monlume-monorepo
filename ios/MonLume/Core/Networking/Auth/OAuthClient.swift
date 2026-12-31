@@ -2,7 +2,7 @@ import Foundation
 import Security
 
 // Infrastructure-independent OAuth 2.0 Authorization Code + PKCE (S256) client for Amazon Cognito's hosted UI.
-// Debug builds take the development pool from Config/Dev.xcconfig; Release builds have none. The real sign-in page opens from the app; a completed sign-in is not yet verified.
+// Debug builds take the development pool from Config/Dev.xcconfig; Release builds have none. Verified against the personal Cognito dev pool (PKCE S256, refresh rotation, revocation, step-up, and API Gateway JWT/scope enforcement).
 
 struct OAuthConfiguration: Equatable {
     var issuer: URL                       // https://cognito-idp.<region>.amazonaws.com/<pool-id>
