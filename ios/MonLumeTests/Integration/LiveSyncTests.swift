@@ -128,6 +128,34 @@ final class LiveSyncTests: XCTestCase {
         XCTAssertNotNil(try JSONSerialization.jsonObject(with: Data(contentsOf: url)))
     }
 
+    /// Imported statements on the real backend: accepted, identical on a second device, corrected by a newer statement, and gone everywhere after undo.
+    func testImportedStatementsSyncAndUndoEverywhere() async throws {
+        try await requireServer(Self.controlled)
+        let user = newUser(), (a, line) = try device(user), (b, _) = try device(user)
+        try await a.turnOn(); try await b.turnOn()
+        let importer = StatementImporter(store: a.store)
+        func add(_ text: String) async { await importer.load(.success(StatementFixtures.pdf(text))); XCTAssertTrue(importer.canSave); importer.save(); importer.discard() }
+        await add(StatementFixtures.icici)
+        importer.isPresented = false; await add(StatementFixtures.bank)
+        let card = try XCTUnwrap(a.store.data.cards.first), account = try XCTUnwrap(a.store.data.bankAccounts.first)
+        XCTAssertTrue(a.store.recordPayment(.rupees(618), cardID: card.id, from: account.id, date: StatementDate.whole("20/12/2026")!))
+        await a.run(); XCTAssertEqual(a.sync.phase, .idle, a.store.sync?.lastError ?? ""); XCTAssertTrue(a.outbox.isEmpty)
+        XCTAssertEqual(a.store.sync?.rejected.map { "\($0.key) \($0.rejectedCode ?? "")" }, []); XCTAssertEqual(a.store.sync?.unsyncable, [])
+        for m in line.sent { XCTAssertNil(m.body?.range(of: Data("ATM CASH".utf8))) }          // bank transactions never leave the device
+
+        await b.run()
+        assertSameMoney(a.store, b.store); XCTAssertEqual(b.store.data.totalCash, .rupees(114_382)); XCTAssertEqual(b.store.data.cards.first?.remainingBilled, .rupees(8_000))
+        XCTAssertEqual(b.store.data.statements.count, 1); XCTAssertEqual(b.store.origin(card: b.store.data.cards[0]).kind, .synced)
+        let rows = try await b.sync.reconcileWithCloud(); XCTAssertEqual(rows.filter { $0.outcome != .agrees }, [])
+        let overview = try await APIInsightsRepository(client: a.client).overview(); XCTAssertEqual(overview.netWorth.assets, a.store.data.totalCash)
+        a.relaunch(); XCTAssertEqual(a.store.data.bankTransactions.count, 3); XCTAssertEqual(a.store.data.imports.count, 2)
+
+        for i in a.store.data.imports { try a.store.undoImport(i.id) }
+        await a.run(); await b.run()
+        XCTAssertEqual(a.store.sync?.rejected.count, 0); XCTAssertTrue(b.store.data.statements.isEmpty); XCTAssertTrue(b.store.data.bankAccounts.isEmpty); XCTAssertTrue(b.store.data.balances.isEmpty)
+        assertSameMoney(a.store, b.store)
+    }
+
     func testALostAnswerAndACrashDoNotDuplicateAnything() async throws {
         try await requireServer(Self.controlled)
         let user = newUser(), (a, line) = try device(user), (b, _) = try device(user)
