@@ -23,6 +23,9 @@ struct CardAccount: Identifiable, Hashable, Codable {
     var pending: Money
     var dueDate: Date?
     var provenance: Provenance
+    /// Learned from the first statement imported to this card, to recognise the next one. Never the full number.
+    var issuer: Issuer? = nil
+    var lastFour: String? = nil
 
     /// remaining billed + posted unbilled + future unbilled principal. Pending is shown separately.
     var exposure: Money { remainingBilled + postedUnbilled + futureEMIPrincipal }
@@ -76,6 +79,8 @@ struct SourceDocument: Identifiable, Hashable, Codable {
     var title: String
     var statementDate: Date
     var note: String
+    /// Identifies the file without keeping it, so another device can tell it was already imported.
+    var contentSHA256: String? = nil
 }
 
 struct EMIPlan: Identifiable, Hashable, Codable {

@@ -3,6 +3,7 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(AppStore.self) private var store
     @Environment(SessionCoordinator.self) private var session
+    @Environment(StatementImporter.self) private var importer
     @Environment(\.dismiss) private var dismiss
     @State private var confirmReset = false
     @State private var confirmDelete = false
@@ -70,7 +71,7 @@ struct SettingsView: View {
                 }
                 #endif
                 Section("Planned") {
-                    Text("Reminders and automatic bank or email connections are not built yet.")
+                    Text("Reminders and automatic bank connections are not built yet.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
@@ -85,6 +86,8 @@ struct SettingsView: View {
                 Button("Delete all data", role: .destructive) { dismiss(); store.deleteAllData() }
             }
         }
+        // On the stack itself, so it shows from any page inside it.
+        .sheet(isPresented: Binding { importer.isPresented && importer.insideSettings } set: { if !$0 { importer.isPresented = false } }) { ImportSheet() }
     }
 
     private var syncing: Bool { store.sync?.enabled == true }

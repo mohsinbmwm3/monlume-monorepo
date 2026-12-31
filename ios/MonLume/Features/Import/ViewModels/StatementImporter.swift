@@ -108,6 +108,12 @@ final class StatementImporter {
         }
     }
 
+    /// Reviews a document another source has already read.
+    func review(_ d: ProvidedDocument) {
+        reset(); insideSettings = true; isPresented = true
+        show(d)
+    }
+
     // MARK: Preview
 
     private func show(_ d: ProvidedDocument) {
@@ -118,18 +124,23 @@ final class StatementImporter {
         switch d.document {
         case .card(let c):
             card = c
-            let known = store.data.imports.last { $0.cardID != nil && $0.issuer == c.issuer && c.lastFour != nil && $0.lastFour == c.lastFour }?.cardID
-            if let known, store.card(known) != nil { cardTarget = .existing(known) } else if store.data.cards.isEmpty { cardTarget = .new(name: "") }
-            newName = [c.issuer == .other ? "Credit card" : c.issuer.label, c.lastFour].compactMap { $0 }.joined(separator: " ")
+            switch StatementMatcher.card(issuer: c.issuer, lastFour: c.lastFour, in: store.data) {
+            case .existing(let id): cardTarget = .existing(id)
+            case .new: cardTarget = .new(name: "")
+            case .ask: if store.data.cards.isEmpty { cardTarget = .new(name: "") }
+            }
+            newName = Self.suggestedName(c)
         case .bank(let b):
             bank = b
-            let known = store.data.bankAccounts.first { a in b.lastFour != nil && a.lastFour == b.lastFour && store.data.imports.contains { $0.accountID == a.id && $0.issuer == b.issuer } }?.id
-            if let known { accountTarget = .existing(known) } else if store.data.bankAccounts.isEmpty { accountTarget = .new(institution: "", name: "") }
+            if case .existing(let id) = StatementMatcher.account(b, in: store.data) { accountTarget = .existing(id) } else if store.data.bankAccounts.isEmpty { accountTarget = .new(institution: "", name: "") }
             newInstitution = b.institution ?? BankStatementParser.bankName(b.issuer) ?? ""
-            newName = ["Account", b.lastFour].compactMap { $0 }.joined(separator: " ")
+            newName = Self.suggestedName(b)
         }
         phase = .preview
     }
+
+    static func suggestedName(_ c: ParsedCardStatement) -> String { [c.issuer == .other ? "Credit card" : c.issuer.label, c.lastFour].compactMap { $0 }.joined(separator: " ") }
+    static func suggestedName(_ b: ParsedBankStatement) -> String { ["Account", b.lastFour].compactMap { $0 }.joined(separator: " ") }
 
     var cardPlan: Result<ImportPlanner.CardPlan, ImportPlanner.Failure>? {
         guard let card, let cardTarget, let source else { return nil }

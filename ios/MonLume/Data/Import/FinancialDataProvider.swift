@@ -39,7 +39,7 @@ enum ProviderError: Error, Equatable {
 /// Files the user picks or shares into the app.
 struct ManualImportProvider: FinancialDataProvider {
     static let id = "manual-import"
-    let descriptor = ProviderDescriptor(id: Self.id, name: "Statement files", kind: .manualImport, status: .ready, isAuthoritative: false,
+    var descriptor = ProviderDescriptor(id: Self.id, name: "Statement files", kind: .manualImport, status: .ready, isAuthoritative: false,
                                         detail: "PDF and CSV statements you choose. Read on this device; the file and its password aren't kept.")
 
     func fetch(_ request: ProviderRequest) async throws -> [ProvidedDocument] {
@@ -64,8 +64,6 @@ struct ManualImportProvider: FinancialDataProvider {
 /// See docs/DATA-SOURCES.md for what each one needs.
 enum PlannedProviders {
     static let all: [ProviderDescriptor] = [
-        ProviderDescriptor(id: "gmail", name: "Gmail statements", kind: .email, status: .notConnected(needs: "A Google Cloud project and Google's review for reading mail"),
-                           isAuthoritative: false, detail: "Would find statement emails you approve."),
         ProviderDescriptor(id: "account-aggregator", name: "Bank accounts (Account Aggregator)", kind: .accountAggregator, status: .notConnected(needs: "An agreement with a regulated financial information user"),
                            isAuthoritative: true, detail: "Would fetch balances and transactions with your consent."),
         ProviderDescriptor(id: "bill-fetch", name: "Credit card bills", kind: .billFetch, status: .notConnected(needs: "An agreement with a licensed bill payment provider"),

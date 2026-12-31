@@ -283,7 +283,7 @@ struct OriginLabel: View {
 
 struct DataSourcesView: View {
     @Environment(AppStore.self) private var store
-    @Environment(StatementImporter.self) private var importer
+    @Environment(GmailImporter.self) private var gmail
     @State private var undoing: ImportRecord?
     @State private var error: String?
 
@@ -317,6 +317,7 @@ struct DataSourcesView: View {
                     }
                 }
             }
+            Section { NavigationLink { GmailView() } label: { LabeledContent("Gmail", value: !gmail.isAvailable ? "Not available" : gmail.isConnected ? "Connected" : "Not connected") } }
             Section {
                 ForEach(PlannedProviders.all) { p in
                     VStack(alignment: .leading, spacing: 2) {
@@ -327,7 +328,6 @@ struct DataSourcesView: View {
             } header: { Text("Automatic sources") } footer: { Text("These aren't connected. MonLume never asks for bank passwords, card numbers, CVVs or OTPs.") }
         }
         .readableWidth()
-        .sheet(isPresented: Binding { importer.isPresented && importer.insideSettings } set: { if !$0 { importer.isPresented = false } }) { ImportSheet() }
         .navigationTitle("Data sources").navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("Undo this import?", isPresented: Binding { undoing != nil } set: { if !$0 { undoing = nil } }, titleVisibility: .visible, presenting: undoing) { r in
             Button("Undo import", role: .destructive) { do { try store.undoImport(r.id); error = nil } catch { self.error = StatementImporter.explain(error) } }

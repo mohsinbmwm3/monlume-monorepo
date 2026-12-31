@@ -8,8 +8,12 @@ final class AppContainer {
     /// nil unless an approved backend is configured; the app is fully usable without it.
     let sync: SyncService?
     let importer: StatementImporter
+    let gmail: GmailImporter
 
-    init(store: AppStore, session: SessionCoordinator, sync: SyncService? = nil) { self.store = store; self.session = session; self.sync = sync; importer = StatementImporter(store: store) }
+    init(store: AppStore, session: SessionCoordinator, sync: SyncService? = nil, gmail: GmailImporter? = nil) {
+        self.store = store; self.session = session; self.sync = sync; importer = StatementImporter(store: store)
+        self.gmail = gmail ?? GmailImporter(store: store, access: nil, gmail: nil)
+    }
 
     static func live() -> AppContainer {
         ExportFile.sweep()
@@ -28,7 +32,7 @@ final class AppContainer {
                 EncryptedFinanceRepository(
                     store: EncryptedRecordStore(files: vaultDir, vaultID: vaultID, keyring: ring), keyring: ring)
             })
-        return AppContainer(store: store, session: coordinator, sync: SyncFactory.make(store: store))
+        return AppContainer(store: store, session: coordinator, sync: SyncFactory.make(store: store), gmail: GmailFactory.make(store: store))
     }
 }
 

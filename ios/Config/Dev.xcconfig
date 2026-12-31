@@ -14,5 +14,9 @@ MONLUME_COGNITO_POOL_ID = us-east-1_Akhlxa3Ks
 MONLUME_COGNITO_CLIENT_ID = 5ddb7383uqsknmt6hrsuodsekk
 MONLUME_COGNITO_DOMAIN_HOST = monlume-dev-845346050401.auth.us-east-1.amazoncognito.com
 
+// Gmail import stays unavailable until Local.xcconfig sets MONLUME_GOOGLE_CLIENT_ID to an iOS client id from your own Google Cloud
+// project (public, no secret): 123456-abc.apps.googleusercontent.com. See docs/DATA-SOURCES.md.
+MONLUME_GOOGLE_CLIENT_ID =
+
 // Your own signing team, kept out of Git and safe from regenerating the project: DEVELOPMENT_TEAM = XXXXXXXXXX
 #include? "Local.xcconfig"

@@ -113,6 +113,7 @@ struct ImportRecord: Identifiable, Hashable, Codable {
     // For undo
     var createdCard = false
     var createdAccount = false
+    var setIdentity: Bool? = nil                 // this import told the card its bank and last four digits
     var previousCard: CardAccount?
     var appliedCard: CardAccount?
     var matchedEntries: [LedgerEntry] = []       // as they were before the import confirmed them
@@ -156,6 +157,7 @@ struct ParsedCardStatement: Hashable {
     var totalDue: Money?
     var minimumDue: Money?
     var creditLimit: Money?
+    var availableLimit: Money? = nil
     var lines: [ParsedLine] = []
     /// Rows that look like transactions but couldn't be read. Never dropped silently.
     var unreadRows: [String] = []

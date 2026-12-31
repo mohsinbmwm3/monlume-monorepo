@@ -9,6 +9,7 @@ enum StateRecordMapper {
         var plan: PlanAssumptions
         var prefs: Preferences
         var origins: [String: BalanceOrigin]?        // absent in vaults written before imports existed
+        var mail: MailScanState?                     // absent unless Gmail is connected
     }
 
     private static func encoder() -> JSONEncoder { let e = JSONEncoder(); e.outputFormatting = [.sortedKeys]; return e }
@@ -26,7 +27,7 @@ enum StateRecordMapper {
         }
         var out: [RecordPayload] = []
         out.append(try rec(Kind.meta, "meta", Meta(hasOnboarded: s.hasOnboarded, isDemo: s.isDemo, asOf: s.data.asOf,
-                                                   cash: s.data.cash, plan: s.data.plan, prefs: s.prefs, origins: s.data.origins.isEmpty ? nil : s.data.origins)))
+                                                   cash: s.data.cash, plan: s.data.plan, prefs: s.prefs, origins: s.data.origins.isEmpty ? nil : s.data.origins, mail: s.mail)))
         for x in s.data.cards { out.append(try rec(Kind.card, x.id, x)) }
         for x in s.data.entries { out.append(try rec(Kind.entry, x.id, x)) }
         for x in s.data.statements { out.append(try rec(Kind.statement, x.id, x)) }
@@ -69,6 +70,6 @@ enum StateRecordMapper {
         data.bankTransactions = try all(Kind.transaction, BankTransaction.self)
         data.imports = try all(Kind.importRecord, ImportRecord.self)
         let sync = try records.first(where: { $0.kind == Kind.sync }).map { try dec.decode(SyncMetadata.self, from: $0.data) }
-        return PersistedState(hasOnboarded: meta.hasOnboarded, isDemo: meta.isDemo, data: data, prefs: meta.prefs, sync: sync)
+        return PersistedState(hasOnboarded: meta.hasOnboarded, isDemo: meta.isDemo, data: data, prefs: meta.prefs, sync: sync, mail: meta.mail)
     }
 }

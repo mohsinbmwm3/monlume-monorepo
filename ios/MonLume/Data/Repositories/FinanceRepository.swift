@@ -7,6 +7,8 @@ struct PersistedState: Codable {
     var prefs: Preferences
     /// Cloud-sync bookkeeping (consent, cursor, outbox, mirror). nil until the user turns sync on. Optional so older saved state still decodes.
     var sync: SyncMetadata? = nil
+    /// What was already looked at in Gmail. nil until Gmail is connected.
+    var mail: MailScanState? = nil
 }
 
 /// Why a store couldn't be read. The app never replaces or resets a store because of one of these.

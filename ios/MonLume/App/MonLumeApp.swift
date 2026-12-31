@@ -11,14 +11,16 @@ struct MonLumeApp: App {
                 .environment(container.store)
                 .environment(container.session)
                 .environment(container.importer)
+                .environment(container.gmail)
                 .environment(\.syncService, container.sync)
                 .tint(Theme.accent)
                 .preferredColorScheme(scheme)
                 .overlay { if container.session.shielded { PrivacyShield() } }
                 .task { await container.session.start() }
-                .onChange(of: scenePhase, initial: true) { _, new in Task { await container.session.scenePhaseChanged(new) }; if new != .active { container.sync?.cancel() }; if new == .background { container.importer.discard() } }
+                .onChange(of: scenePhase, initial: true) { _, new in Task { await container.session.scenePhaseChanged(new) }; if new != .active { container.sync?.cancel() }; if new == .background { container.importer.discard(); container.gmail.leave() } }
                 .onOpenURL { url in Task { await container.importer.receive(url, unlocked: container.session.phase == .unlocked) } }
-                .onChange(of: container.session.phase) { _, new in if new == .unlocked { container.sync?.syncNow(); Task { await container.importer.resumePending() } } }
+                .onChange(of: container.session.phase) { _, new in if new == .unlocked { container.sync?.syncNow(); Task { await container.importer.resumePending(); await container.gmail.removeStrayAccess() } } else if new == .locked { container.gmail.clear() } }
+                .onChange(of: container.store.hasOnboarded) { _, on in if !on { Task { await container.gmail.removeStrayAccess() } } }
         }
     }
 

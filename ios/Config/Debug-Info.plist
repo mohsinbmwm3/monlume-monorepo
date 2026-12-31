@@ -25,6 +25,9 @@
 	<string>monlume://auth/callback</string>
 	<key>MonLumeOAuthClientID</key>
 	<string>$(MONLUME_COGNITO_CLIENT_ID)</string>
+	<!-- Empty unless Config/Local.xcconfig supplies one. -->
+	<key>MonLumeGoogleClientID</key>
+	<string>$(MONLUME_GOOGLE_CLIENT_ID)</string>
 	<!-- PDF and CSV statements can be shared to the app. iOS hands over a copy, which is deleted after it is read. -->
 	<key>CFBundleDocumentTypes</key>
 	<array>

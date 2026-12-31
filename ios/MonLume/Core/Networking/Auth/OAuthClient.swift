@@ -14,13 +14,21 @@ struct OAuthConfiguration: Equatable {
     var redirectURI: URL                  // exact match with the app client's callback, e.g. monlume://auth/callback
     var scopes: [String] = ["monlume/read", "monlume/write"]
 
+    /// Cognito signs in to MonLume. Google only grants read access to mail; it is never an identity for MonLume.
+    enum Provider { case cognito, google }
+    var provider = Provider.cognito
+
     enum Invalid: Error, Equatable { case notHTTPS, badRedirect, emptyClient, hostMismatch }
 
     /// Rejects anything that isn't an https endpoint on one host, or a redirect that isn't a custom-scheme or https URL without query.
     func validate() throws {
         for u in [issuer, authorizationEndpoint, tokenEndpoint, revocationEndpoint] where u.scheme?.lowercased() != "https" { throw Invalid.notHTTPS }
-        guard let host = authorizationEndpoint.host, !host.isEmpty, host == tokenEndpoint.host, host == revocationEndpoint.host,
-              issuer.host?.isEmpty == false, issuer.pathComponents.count > 1 else { throw Invalid.hostMismatch }
+        if provider == .google {                 // Google's endpoints are on separate, fixed hosts
+            guard authorizationEndpoint.host == "accounts.google.com", tokenEndpoint.host == "oauth2.googleapis.com", revocationEndpoint.host == "oauth2.googleapis.com" else { throw Invalid.hostMismatch }
+        } else {
+            guard let host = authorizationEndpoint.host, !host.isEmpty, host == tokenEndpoint.host, host == revocationEndpoint.host,
+                  issuer.host?.isEmpty == false, issuer.pathComponents.count > 1 else { throw Invalid.hostMismatch }
+        }
         guard !clientID.isEmpty else { throw Invalid.emptyClient }
         guard let s = redirectURI.scheme, !s.isEmpty, redirectURI.query == nil, redirectURI.fragment == nil else { throw Invalid.badRedirect }
     }
@@ -64,8 +72,12 @@ struct AuthorizationRequest: Equatable {
         let verifier = PKCE.randomURLSafe(), state = PKCE.randomURLSafe(bytes: 24), nonce = PKCE.randomURLSafe(bytes: 24)
         var c = URLComponents(url: config.authorizationEndpoint, resolvingAgainstBaseURL: false)!
         var q = [("response_type", "code"), ("client_id", config.clientID), ("redirect_uri", config.redirectURI.absoluteString),
-                 ("scope", (scopes ?? config.scopes).joined(separator: " ")), ("state", state), ("nonce", nonce),
+                 ("scope", (scopes ?? config.scopes).joined(separator: " ")), ("state", state),
                  ("code_challenge", PKCE.challenge(forVerifier: verifier)), ("code_challenge_method", "S256")]
+        switch config.provider {
+        case .cognito: q.append(("nonce", nonce))
+        case .google: q += [("access_type", "offline"), ("prompt", "select_account consent")]
+        }
         if forceLogin { q.append(("prompt", "login")) }       // step-up: a fresh interactive sign-in for export/delete
         c.queryItems = q.map { URLQueryItem(name: $0.0, value: $0.1) }
         return AuthorizationRequest(verifier: verifier, state: state, nonce: nonce, url: c.url!)
@@ -73,7 +85,7 @@ struct AuthorizationRequest: Equatable {
 }
 
 enum OAuthError: Error, Equatable {
-    case cancelled, stateMismatch, redirectMismatch, missingCode, providerError(String), invalidResponse, tokenRejected, notConfigured
+    case cancelled, stateMismatch, redirectMismatch, missingCode, providerError(String), invalidResponse, tokenRejected, notConfigured, scopeNotGranted
 }
 
 /// Validates the redirect the system browser hands back. Constant-time-ish compare is unnecessary (state is single-use, in memory).
@@ -95,6 +107,7 @@ struct TokenResponse: Decodable, Equatable {
     var id_token: String?
     var expires_in: Int
     var token_type: String
+    var scope: String?
 }
 
 /// Runs the browser step. The system implementation uses ASWebAuthenticationSession; tests inject a fake.
@@ -134,6 +147,11 @@ actor OAuthSession: TokenSource {
         let code = try CallbackValidator.code(from: callback, request: req, config: config)
         let tokens = try await tokenRequest(["grant_type": "authorization_code", "client_id": config.clientID, "code": code,
                                               "redirect_uri": config.redirectURI.absoluteString, "code_verifier": req.verifier])
+        // Google lets people untick a permission and still finish.
+        if config.provider == .google, !Set(scopes ?? config.scopes).isSubset(of: Set((tokens.scope ?? "").split(separator: " ").map(String.init))) {
+            _ = await revoke(tokens.refresh_token ?? tokens.access_token)
+            throw OAuthError.scopeNotGranted
+        }
         session += 1
         try accept(tokens, persistRefresh: !forceLogin)           // a step-up session is never persisted
         isStepUp = forceLogin; stepUpRefresh = forceLogin ? tokens.refresh_token : nil
@@ -145,7 +163,12 @@ actor OAuthSession: TokenSource {
         guard isStepUp else { return }
         let r = stepUpRefresh
         isStepUp = false; stepUpRefresh = nil; accessToken_ = nil; expiry = nil
-        if let r { _ = try? await tokenRequestRaw(config.revocationEndpoint, ["token": r, "client_id": config.clientID]) }
+        if let r { _ = await revoke(r) }
+    }
+
+    private func revoke(_ token: String) async -> Bool {
+        let form = config.provider == .google ? ["token": token] : ["token": token, "client_id": config.clientID]
+        return (try? await tokenRequestRaw(config.revocationEndpoint, form))?.1 == 200
     }
 
     func accessToken() async throws -> String? {
@@ -187,13 +210,16 @@ actor OAuthSession: TokenSource {
     }
 
     /// Forgets the session on this device first, then asks the server to revoke it (best effort: being offline can't keep someone signed in).
-    func signOut() async {
+    /// Returns whether the server confirmed it.
+    @discardableResult
+    func signOut() async -> Bool {
         let r = try? store.loadRefreshToken()
         session += 1
         try? store.deleteRefreshToken()
         await endStepUp()
         accessToken_ = nil; expiry = nil
-        if let r { _ = try? await tokenRequestRaw(config.revocationEndpoint, ["token": r, "client_id": config.clientID]) }
+        guard let r else { return true }
+        return await revoke(r)
     }
 
     private func accept(_ t: TokenResponse, persistRefresh: Bool) throws {

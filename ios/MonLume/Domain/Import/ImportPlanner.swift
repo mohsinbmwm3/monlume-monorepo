@@ -10,10 +10,11 @@ import Foundation
 ///  - What doesn't add up is imported as printed and flagged. It is never adjusted to fit.
 enum ImportPlanner {
     enum Failure: Error, Equatable {
-        case alreadyImported(Date), periodExists(Date), nothingToImport, targetMissing
+        case alreadyImported(Date), importedElsewhere, periodExists(Date), nothingToImport, targetMissing
         var userMessage: String {
             switch self {
             case .alreadyImported(let d): "You already imported this file on \(d.formatted(.dateTime.day().month().year()))."
+            case .importedElsewhere: "This file was already imported on another of your devices."
             case .periodExists(let d): "This card already has a statement dated \(d.formatted(.dateTime.day().month().year())). Undo that import first if you want to replace it."
             case .nothingToImport: "No transactions or balances were found."
             case .targetMissing: "Choose where this statement belongs."
@@ -78,6 +79,8 @@ enum ImportPlanner {
 
     static func checkFile(_ sha: String, in data: FinanceData) throws {
         if let old = data.imports.first(where: { $0.contentSHA256 == sha }) { throw Failure.alreadyImported(old.importedAt) }
+        // Imported on another device and synced here.
+        if data.sources.contains(where: { $0.contentSHA256 == sha }) { throw Failure.importedElsewhere }
     }
 
     static func plan(card s: ParsedCardStatement, target: CardTarget, source: Source, data: FinanceData) throws -> CardPlan {
@@ -115,7 +118,7 @@ enum ImportPlanner {
         // The same transaction can read differently in a PDF, a CSV and an email. Never merged on a guess, but never added without saying so.
         let alike = s.lines.filter { l in matches[l.id] == .new && take(l, entryKind(l.category)!, { $0.sourceID != "manual" && sameDay($0.date, l.date) }) != nil }.count
         if alike > 0 { issues.append("\(alike) new transaction\(alike == 1 ? " has" : "s have") the same date and amount as one already recorded, but a different description. Check that \(alike == 1 ? "it isn't" : "they aren't") a duplicate.") }
-        let earlier = Set(data.imports.filter { cardID != nil && $0.cardID == cardID }.compactMap(\.lastFour)), wrongCard = s.lastFour.map { !earlier.isEmpty && !earlier.contains($0) } ?? false
+        let earlier = Set(data.imports.filter { cardID != nil && $0.cardID == cardID }.compactMap(\.lastFour) + data.cards.filter { $0.id == cardID }.compactMap(\.lastFour)), wrongCard = s.lastFour.map { !earlier.isEmpty && !earlier.contains($0) } ?? false
         if wrongCard { issues.append("This file is for a card ending \(s.lastFour!), but earlier imports to this card were for one ending \(earlier.sorted().joined(separator: ", ")).") }
 
         var typed: CardPlan.TypedBalance?
@@ -172,12 +175,15 @@ enum ImportPlanner {
                                           pending: .zero, dueDate: nil, provenance: .unknown))
         }
         record.cardID = cardID
+        if let i = data.cards.firstIndex(where: { $0.id == cardID }), data.cards[i].lastFour == nil, let n = s.lastFour {
+            data.cards[i].issuer = s.issuer; data.cards[i].lastFour = n; record.setIdentity = true
+        }
 
         // "Verified" means the document backs it up: its own figures add up.
         let provenance: Provenance = s.difference == .zero && s.unreadRows.isEmpty ? .verified : .unknown
         let end = s.statementDate ?? s.lines.map(\.date).max() ?? now
         data.sources.append(SourceDocument(id: sourceID, title: "\(s.issuer.label) \(s.isComplete ? "statement" : "transactions")", statementDate: end,
-                                           note: "Imported \(now.formatted(.dateTime.day().month().year())). The file itself wasn't kept."))
+                                           note: "Imported \(now.formatted(.dateTime.day().month().year())). The file itself wasn't kept.", contentSHA256: source.contentSHA256))
 
         var lineIDs: [String: String] = [:]
         for l in s.lines { lineIDs[l.id] = mint() }
@@ -186,7 +192,8 @@ enum ImportPlanner {
             data.statements.append(Statement(id: statementID, cardID: cardID, periodStart: min(s.periodStart ?? defaultStart(end), end), periodEnd: end, dueDate: s.dueDate,
                                              openingBalance: opening, printedClosingBalance: closing, sourceID: sourceID, provenance: s.completedByUser ? .manual : provenance,
                                              lines: s.lines.map { StatementLine(id: lineIDs[$0.id]!, statementID: statementID, cardID: cardID, date: $0.date, title: $0.title, amount: $0.amount,
-                                                                                direction: $0.direction, category: $0.category, provenance: provenance, sourceRef: $0.sourceRef, linkedLineID: nil) }))
+                                                                                direction: $0.direction, category: $0.category, provenance: provenance, sourceRef: $0.sourceRef, linkedLineID: nil) },
+                                             minimumDue: s.minimumDue, creditLimit: s.creditLimit, availableLimit: s.availableLimit))
             record.statementID = statementID
         }
         var added: [LedgerEntry] = []
@@ -275,7 +282,7 @@ enum ImportPlanner {
         record.accountID = accountID
         let provenance: Provenance = s.balanceBreaks == 0 && s.unreadRows.isEmpty ? .verified : .unknown
         data.sources.append(SourceDocument(id: sourceID, title: "\(s.institution ?? BankStatementParser.bankName(s.issuer) ?? "Bank") account statement",
-                                           statementDate: s.closingDate ?? s.lines.map(\.date).max() ?? now, note: "Imported \(now.formatted(.dateTime.day().month().year())). The file itself wasn't kept."))
+                                           statementDate: s.closingDate ?? s.lines.map(\.date).max() ?? now, note: "Imported \(now.formatted(.dateTime.day().month().year())). The file itself wasn't kept.", contentSHA256: source.contentSHA256))
         for l in s.lines where !plan.duplicates.contains(l.id) {
             let t = BankTransaction(id: "txn-" + mint(), accountID: accountID, date: l.date, title: l.title, amount: l.amount, direction: l.direction,
                                     category: l.direction == .credit ? "Income or transfer" : LineClassifier.spending(l.title), balanceAfter: l.balanceAfter, sourceID: sourceID, provenance: provenance)
@@ -320,6 +327,7 @@ enum ImportPlanner {
         if let id = r.cardID, let j = data.cards.firstIndex(where: { $0.id == id }) {
             let key = BalanceOrigin.key(card: id)
             if let applied = r.appliedCard, let before = r.previousCard, data.cards[j] == applied { data.cards[j] = before; data.origins[key] = nil }
+            if r.setIdentity == true { data.cards[j].issuer = nil; data.cards[j].lastFour = nil }
             let used = data.statements.contains { $0.cardID == id } || data.entries.contains { $0.cardID == id } || data.emiPlans.contains { $0.cardID == id } || data.imports.contains { $0.cardID == id }
             if r.createdCard, !used, data.cards[j].exposure == .zero { data.cards.remove(at: j); data.origins[key] = nil }
         }

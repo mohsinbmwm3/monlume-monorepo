@@ -98,6 +98,10 @@ struct Statement: Identifiable, Hashable, Codable {
     var sourceID: String
     var provenance: Provenance
     var lines: [StatementLine]
+    // As printed on the statement date. nil = not printed or not read, never zero.
+    var minimumDue: Money? = nil
+    var creditLimit: Money? = nil
+    var availableLimit: Money? = nil
 
     var monthIndex: Int {
         let c = Reconciliation.calendar.dateComponents([.year, .month], from: periodEnd)

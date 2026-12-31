@@ -74,7 +74,8 @@ struct CardStatementFormat {
     var opening = [#"previous balance"#, #"opening balance"#, #"last statement balance"#, #"previous statement (dues|balance)"#]
     var totalDue = [#"total amount due"#, #"total payment due"#, #"total dues?"#, #"net outstanding balance"#, #"closing balance"#]
     var minimumDue = [#"minimum amount due"#, #"minimum payment due"#, #"min(imum)?\.? (amt|amount|payment)\.? due"#, #"minimum due"#]
-    var limit = [#"(total )?credit limit(?! used)( \([a-z ]*\))?"#]
+    var limit = [#"(?<!available )(total )?credit limit(?! used)( \([a-z ]*\))?"#]
+    var available = [#"available credit limit"#, #"available limit"#, #"available credit"#]
     var period = [#"(statement|billing) (period|cycle)"#]
     /// Removed from the start of a description (serial numbers, times).
     var dropPrefix: String?
@@ -119,6 +120,8 @@ enum CardStatementParser {
         s.totalDue = text.money(f.totalDue)
         s.minimumDue = text.money(f.minimumDue)
         s.creditLimit = text.money(f.limit).flatMap { $0.paise > 0 ? $0 : nil }
+
+        s.availableLimit = text.money(f.available)
 
         let stops = f.stopAt.map(Pattern.init)
         var i = 0
