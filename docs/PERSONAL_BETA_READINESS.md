@@ -8,7 +8,7 @@ Status on 31 Dec 2026, branch `feature/d2-sync-integration`. All testing used fi
 |---|---|
 | Installing on your iPhone with fictional data | Yes, after you pick a signing team |
 | Real statements, on the device only | Not yet: needs the iPhone checks and your recovery decision |
-| Real data with cloud sync | Not yet: live AWS tests passed, but still needs alarm email confirmation, iPhone checks, real statement checks, MFA, and enabling Release real-data entry |
+| Real data with cloud sync | Not yet: a script passed most live AWS checks, but the app itself hasn't signed in. It also needs alarm email confirmation, iPhone checks, real statement checks, MFA, and enabling Release real-data entry |
 
 ## Test results
 
@@ -32,7 +32,8 @@ Status on 31 Dec 2026, branch `feature/d2-sync-integration`. All testing used fi
 - Cognito refuses an unknown redirect, the implicit flow, unknown scopes, plain PKCE, and made-up codes or refresh tokens.
 - In the simulator, the app opens the real Cognito sign-in page, and cancelling it changes nothing.
 
-**Verified, signed in (two dedicated fictional test accounts, both deleted afterwards)**
+**Verified, signed in.** A Node.js script made these calls with two fictional accounts, both deleted from Cognito afterwards. The iOS app's own sign-in
+and sync code did **not** run against AWS, so its results come from the local backend and stand-ins.
 
 | Check | Tested locally | On AWS |
 |---|---|---|
@@ -41,10 +42,14 @@ Status on 31 Dec 2026, branch `feature/d2-sync-integration`. All testing used fi
 | `auth_time` stability across refresh | Not testable locally | **Passed** (`auth_time` unchanged on refresh) |
 | Protected API authorization & ID-token rejection (`auth.aws.test.ts`) | Local backend | **Passed** (8 passed, 1 skipped) |
 | Scope enforcement at API Gateway (`read+write` denied export/delete) | Local backend | **Passed** (403) |
-| Recent sign-in (`prompt=login`) for export, wipe and account deletion | Local backend | **Passed** |
+| Export and deletion straight after a fresh sign-in (`prompt=login`) | Local backend | **Passed** |
+| Refusal when the sign-in is too old | Local backend | Not tested |
+| Refusal of an expired access token | Local backend | Not tested |
 | Consent, push, two-device snapshot/pull, overview | Local backend | **Passed** |
 | Account isolation (two distinct Cognito users) | Local backend | **Passed** (0 cross-account records) |
-| Step-up export, cloud wipe (`wipePending: true`), account deletion (`403 ACCOUNT_FROZEN`) | Local backend | **Passed** |
+| Wipe accepted (`wipePending: true`); deletion accepted and `/v1/me` then blocked (`403 ACCOUNT_FROZEN`) | Local backend | **Passed** |
+| Data routes blocked after deletion | Local backend | Not tested: the script stopped at this step |
+| Purge finishing after a wipe or deletion | Local backend | Not confirmed; the purge-failure alarm was OK 11 minutes later |
 
 ## Security and data integrity
 
@@ -141,11 +146,13 @@ Fictional data first. Stop at the first failure.
 
 ## Before real data can be synced
 
-1. Confirm the alarm email subscription.
-2. Pass the iPhone checklist.
-3. Check each issuer's parser against a real statement on the phone.
-4. Decide whether to delete the old plaintext file (`monlume-state.json`) after migration.
-5. Turn on MFA for your own account.
-6. Allow real data in the build: `AppConfig.realDataEntryEnabled` is off in Release on purpose.
+1. Sign in and sync from the app itself with a fictional account, including the untested rows above.
+2. Confirm the alarm email subscription.
+3. Pass the iPhone checklist.
+4. Check each issuer's parser against a real statement on the phone.
+5. Decide whether you accept that the service can read synced data.
+6. Decide whether to delete the old plaintext file (`monlume-state.json`) after migration.
+7. Turn on MFA for your own account.
+8. Allow real data in the build: `AppConfig.realDataEntryEnabled` is off in Release on purpose.
 
-The AWS and security verification gates for Part B (Gmail ingestion, historical financial intelligence, backend alignment, SMS parsing) are now satisfied.
+Part B was approved on 31 Dec 2026 with the gaps above still open.
