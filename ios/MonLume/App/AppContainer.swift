@@ -12,6 +12,7 @@ final class AppContainer {
     init(store: AppStore, session: SessionCoordinator, sync: SyncService? = nil) { self.store = store; self.session = session; self.sync = sync; importer = StatementImporter(store: store) }
 
     static func live() -> AppContainer {
+        ExportFile.sweep()
         let plain = FileRepository()
         let vaultDir = ProtectedFileStore.appSupport("MonLume/Vault")
         let markers = ProtectedFileStore.appSupport("MonLume")

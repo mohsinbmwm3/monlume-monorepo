@@ -56,6 +56,13 @@ final class SyncSurfaceTests: XCTestCase {
         XCTAssertEqual(json["format"] as? String, "monlume-cloud-export-v1")
         XCTAssertEqual(out[0]["data"] as? NSDictionary, (try page()["records"] as! [[String: Any]])[0]["data"] as? NSDictionary)
     }
+    func testExportsLeftBehindAreRemovedAtLaunch() throws {
+        let dir = TestSupport.tempStore(self).directory; try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        for p in ["monlume-export", "monlume-cloud-export"] { _ = try ExportFile.write(Data("{}".utf8), prefix: p, directory: dir) }
+        try Data().write(to: dir.appendingPathComponent("something-else.json"))
+        ExportFile.sweep(directory: dir)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.path), ["something-else.json"])
+    }
     func testAnIncompleteExportIsDiscarded() async throws {
         let s = try exporting(try pages(claiming: 1)).0
         await assertThrows(SyncServiceError.incompleteExport) { _ = try await s.exportCloudData() }

@@ -7,6 +7,8 @@ struct SyncSignIn {
     /// A fresh sign-in with exactly these scopes, for wiping, exporting or deleting.
     var stepUp: (_ scopes: [String]) async throws -> Void
     var signOut: () async -> Void
+    /// Gives up the step-up session, so ordinary sync goes back to its own sign-in and scopes.
+    var endStepUp: () async -> Void = {}
 }
 
 /// Orchestrates consent, push, pull, snapshot resync, conflicts and cloud lifecycle against the backend.
@@ -89,13 +91,18 @@ final class SyncService {
 
     /// Runs a sensitive request. If the server wants a recent sign-in, signs in once more, re-checks it's the same person, and retries once.
     private func sensitive<T>(scopes: [String], _ work: () async throws -> T) async throws -> T {
-        _ = try await linkedAccount()
+        let owner = try await linkedAccount().user.userId
         do { return try await work() }
         catch let e as APIError where e == .forbidden(.reauthRequired) || e == .forbidden(.insufficientScope) {
             guard let auth else { throw e }
-            try await auth.stepUp(["monlume/read"] + scopes)
-            _ = try await linkedAccount()
-            return try await work()
+            do {
+                try await auth.stepUp(["monlume/read"] + scopes)
+                // Compared with who it was before, not only with the saved link: the vault may have locked during the sign-in, hiding that.
+                guard try await linkedAccount().user.userId == owner else { throw SyncServiceError.accountMismatch }
+                let result = try await work()
+                await auth.endStepUp()
+                return result
+            } catch { await auth.endStepUp(); throw error }          // also when somebody else signed in
         }
     }
 
@@ -114,7 +121,7 @@ final class SyncService {
         guard version <= Self.supportedConsentVersion else { throw APIError.consentOutdated }
         let res = try await client.send(try Endpoints.consent(enabled: true, version: version))
         var m = store.sync ?? SyncMetadata()
-        if m.epoch != res.sync.epoch { m.forgetServerState() }
+        if m.epoch != res.sync.epoch || m.isDownloadOnly { m.forgetServerState() }
         m.initialChoiceMade = false; m.initialUploadApproved = false          // turning sync on again always asks again
         m.accountID = me.user.userId; m.enabled = res.sync.state == "enabled"; m.consentVersion = res.sync.consentVersion
         m.epoch = res.sync.epoch; m.wipePending = res.sync.wipePending; m.withdrawalPending = nil; m.lastError = nil
@@ -143,6 +150,7 @@ final class SyncService {
 
     func approveInitialUpload(_ upload: Bool) {
         guard var m = store.sync, m.enabled else { return }
+        if upload, m.isDownloadOnly { let epoch = m.epoch; m.forgetServerState(); m.epoch = epoch }
         m.initialUploadApproved = upload; m.initialChoiceMade = true
         activity = nil
         store.sync = m

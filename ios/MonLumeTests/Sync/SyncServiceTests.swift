@@ -54,6 +54,34 @@ final class SyncServiceTests: XCTestCase {
         XCTAssertEqual(server.pushed.count, 0)
     }
 
+    func testUploadingAfterDownloadOnlyNeverReplacesNewerCloudEdits() async throws {
+        for otherDeviceTurnedItOff in [false, true] {
+            let server = FakeSyncServer(); server.mine.state = "enabled"
+            server.put("goal", "g1", goalJSON("Cloud")); server.put("goal", "g2", goalJSON("Two")); server.put("goal", "g3", goalJSON("Three"))
+            let a = try TestDevice(self, server: server)
+            try await a.turnOn(upload: false)
+            a.store.updateGoal(goal("g1", "Edited here"))
+            server.put("goal", "g1", goalJSON("Newer in the cloud")); await a.run()                   // now this device knows the newer version
+            if otherDeviceTurnedItOff { server.mine.state = "disabled"; await a.run(); XCTAssertEqual(a.sync.phase, .off); try await a.sync.enableSync(acknowledgingServerReadable: true) }
+            a.sync.approveInitialUpload(true); await a.run()
+            XCTAssertEqual(server.live("goal/g1")?["title"] as? String, "Newer in the cloud")
+            XCTAssertEqual(a.store.sync?.conflicts.map(\.key), ["goal/g1"])                            // the user decides; identical records don't ask
+            XCTAssertEqual(a.store.data.goals.first { $0.id == "g1" }?.title, "Edited here"); XCTAssertEqual(a.store.data.goals.count, 3)
+            a.sync.resolve(a.store.sync!.conflicts[0].id, .keepMine); await a.run()
+            XCTAssertEqual(server.live("goal/g1")?["title"] as? String, "Edited here"); XCTAssertEqual(a.sync.phase, .idle)
+        }
+    }
+
+    func testAStrayDemoRecordIsNeverUploaded() async throws {
+        let a = try device(); a.store.updateGoal(goal("g1"))
+        a.store.data.cards = [CardAccount(id: "fictional", name: "Demo", limit: nil, remainingBilled: .rupees(5), postedUnbilled: .zero, futureEMIPrincipal: .zero, pending: .zero, dueDate: nil, provenance: .demo)]
+        a.store.data.sources = [SourceDocument(id: "s", title: #"A title with "provenance":"demo" in it"#, statementDate: Date(), note: "")]
+        try await a.turnOn()
+        XCTAssertNotNil(server.live("goal/g1")); XCTAssertNotNil(server.live("sourceDocument/s"))
+        XCTAssertFalse(server.pushed.contains { String(describing: $0["data"] ?? "").contains("provenance = demo") }); XCTAssertFalse((a.store.sync?.unsyncable ?? []).isEmpty)
+        XCTAssertEqual(a.store.data.cards.count, 1)
+    }
+
     // MARK: Push, pull, two devices
 
     func testTwoDevicesConverge() async throws {
@@ -359,15 +387,20 @@ final class SyncServiceTests: XCTestCase {
         server.status = ("DELETE /v1/sync/data", 403, "REAUTH_REQUIRED")
         await assertThrows(APIError.forbidden(.reauthRequired)) { try await a.sync.wipeCloud() }
         XCTAssertEqual(a.sync.phase, .idle); XCTAssertNotNil(a.store.sync?.cursor)                         // refused: nothing changed here
-        var asked: [[String]] = []
+        var asked: [[String]] = [], ended = 0
         let server = self.server
-        let s = SyncService(store: a.store, client: a.client, auth: SyncSignIn(signIn: {}, stepUp: { asked.append($0); server.status = nil; server.user = "someone-else" }, signOut: {}))
+        let s = SyncService(store: a.store, client: a.client, auth: SyncSignIn(signIn: {}, stepUp: { asked.append($0); server.status = nil; server.user = "someone-else" }, signOut: {}, endStepUp: { ended += 1 }))
         await assertThrows(SyncServiceError.accountMismatch) { try await s.wipeCloud() }                     // stepped up as somebody else
         XCTAssertNil(server.tenants["someone-else"])
         server.user = "user-a"; server.status = ("DELETE /v1/sync/data", 403, "REAUTH_REQUIRED")
-        let s2 = SyncService(store: a.store, client: a.client, auth: SyncSignIn(signIn: {}, stepUp: { asked.append($0); server.status = nil }, signOut: {}))
+        let link = a.store.sync
+        let locked = SyncService(store: a.store, client: a.client, auth: SyncSignIn(signIn: {}, stepUp: { _ in a.store.sync = nil; server.status = nil; server.user = "someone-else" }, signOut: {}))
+        await assertThrows(SyncServiceError.accountMismatch) { try await locked.wipeCloud() }                // even if the vault locked meanwhile
+        XCTAssertNil(server.tenants["someone-else"]); a.store.sync = link
+        server.user = "user-a"; server.status = ("DELETE /v1/sync/data", 403, "REAUTH_REQUIRED")
+        let s2 = SyncService(store: a.store, client: a.client, auth: SyncSignIn(signIn: {}, stepUp: { asked.append($0); server.status = nil }, signOut: {}, endStepUp: { ended += 1 }))
         try await s2.wipeCloud()
-        XCTAssertEqual(asked, [["monlume/read", "monlume/write"], ["monlume/read", "monlume/write"]]); XCTAssertTrue(server.mine.wipePending)
+        XCTAssertEqual(asked, [["monlume/read", "monlume/write"], ["monlume/read", "monlume/write"]]); XCTAssertEqual(ended, 2); XCTAssertTrue(server.mine.wipePending)
     }
 
     func testReplacingAllLocalDataUnlinksInsteadOfDeletingTheCloudCopy() async throws {

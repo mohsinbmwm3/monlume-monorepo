@@ -3,6 +3,9 @@ import Foundation
 /// Turns local edits into durable outbox entries. Pure and synchronous: `AppStore.save()` calls it so the data change and its
 /// outbox entry are written in one commit. It never touches the network.
 enum SyncCapture {
+    /// As canonical JSON writes it. Quotes inside text are escaped, so no title can match.
+    private static let demoMark = Data(#""provenance":"demo""#.utf8)
+
     /// Decodes the mirror's last server payloads (used to carry over fields iOS doesn't own).
     static func priorRecords(_ meta: SyncMetadata) -> [String: WireRecord] {
         var out: [String: WireRecord] = [:]
@@ -25,6 +28,7 @@ enum SyncCapture {
 
         for (key, rec) in out.records.sorted(by: { $0.key < $1.key }) {
             guard let h = RecordMapper.hash(rec), let bytes = try? RecordMapper.canonicalBytes(rec) else { unsyncable.insert(key); continue }   // e.g. amount out of range
+            if bytes.range(of: Self.demoMark) != nil { unsyncable.insert(key); continue }       // fictional, even if it ended up among real records
             if conflicted.contains(key) { continue }                         // the user must resolve it first
             if let i = rejected(key) {
                 if meta.outbox[i].hash == h { continue }                     // the server refused exactly this; resending can't help

@@ -19,5 +19,12 @@ enum ExportFile {
         try data.write(to: url, options: [.atomic, .completeFileProtection])
         return url
     }
+    static let prefixes = ["monlume-export-", "monlume-cloud-export-"]
+    /// Removes exports left behind when the app was closed or killed before the screen could.
+    static func sweep(directory: URL = FileManager.default.temporaryDirectory) {
+        for n in (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [] where n.hasSuffix(".json") && prefixes.contains(where: n.hasPrefix) {
+            try? FileManager.default.removeItem(at: directory.appendingPathComponent(n))
+        }
+    }
     static func discard(_ url: URL?) { if let url { try? FileManager.default.removeItem(at: url) } }
 }

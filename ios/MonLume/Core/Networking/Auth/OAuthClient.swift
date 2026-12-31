@@ -114,6 +114,8 @@ actor OAuthSession: TokenSource {
     private var refreshTask: Task<Bool, Never>?
     private var transportFailure: APIError?          // why the last refresh couldn't reach the server, if it couldn't
     private var session = 0                          // changes on sign-in and sign-out, so a late refresh can't restore an old session
+    private var isStepUp = false                     // the access token in memory came from a step-up sign-in
+    private var stepUpRefresh: String?               // never stored; kept only so it can be revoked
     private let now: () -> Date
 
     init(config: OAuthConfiguration, runner: AuthorizationSessionRunner?, store: RefreshTokenStore,
@@ -134,6 +136,16 @@ actor OAuthSession: TokenSource {
                                               "redirect_uri": config.redirectURI.absoluteString, "code_verifier": req.verifier])
         session += 1
         try accept(tokens, persistRefresh: !forceLogin)           // a step-up session is never persisted
+        isStepUp = forceLogin; stepUpRefresh = forceLogin ? tokens.refresh_token : nil
+    }
+
+    /// Drops the step-up session as soon as the sensitive request is done. Its token has only that request's scopes, and it may even belong to
+    /// a different account. The next request refreshes the ordinary session.
+    func endStepUp() async {
+        guard isStepUp else { return }
+        let r = stepUpRefresh
+        isStepUp = false; stepUpRefresh = nil; accessToken_ = nil; expiry = nil
+        if let r { _ = try? await tokenRequestRaw(config.revocationEndpoint, ["token": r, "client_id": config.clientID]) }
     }
 
     func accessToken() async throws -> String? {
@@ -158,7 +170,11 @@ actor OAuthSession: TokenSource {
         let mine = session
         do {
             let t = try await tokenRequest(["grant_type": "refresh_token", "client_id": config.clientID, "refresh_token": refresh])
-            guard mine == session else { return false }            // signed out (or in again) while waiting: drop the late answer
+            guard mine == session else {                           // signed out (or in again) while waiting: drop the late answer
+                // A step-up doesn't replace the stored session, so its rotated token must still be kept or the next refresh would sign out.
+                if (try? store.loadRefreshToken()) == refresh, let r = t.refresh_token { try? store.saveRefreshToken(r) }
+                return false
+            }
             try accept(t, persistRefresh: true)                    // the rotated refresh token is saved BEFORE the new access token is used
             return true
         } catch {
@@ -174,7 +190,9 @@ actor OAuthSession: TokenSource {
     func signOut() async {
         let r = try? store.loadRefreshToken()
         session += 1
-        try? store.deleteRefreshToken(); accessToken_ = nil; expiry = nil
+        try? store.deleteRefreshToken()
+        await endStepUp()
+        accessToken_ = nil; expiry = nil
         if let r { _ = try? await tokenRequestRaw(config.revocationEndpoint, ["token": r, "client_id": config.clientID]) }
     }
 

@@ -26,7 +26,8 @@ enum SyncFactory {
         return SyncService(store: store, client: client, auth: SyncSignIn(
             signIn: { try await session.signIn() },
             stepUp: { try await session.signIn(forceLogin: true, scopes: $0) },
-            signOut: { await session.signOut() }))
+            signOut: { await session.signOut() },
+            endStepUp: { await session.endStepUp() }))
     }
 }
 

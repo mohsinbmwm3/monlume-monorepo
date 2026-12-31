@@ -66,6 +66,10 @@ struct SyncMetadata: Codable, Equatable {
         mirror = [:]; tombstones = []; outbox = []; conflicts = []; remoteOnly = [:]; unsyncable = []
     }
 
+    /// While downloading only, local edits aren't tracked against the cloud version they were made on. Before anything is uploaded the known
+    /// versions are forgotten, so the server reports every difference as a conflict instead of accepting this device's older value.
+    var isDownloadOnly: Bool { initialChoiceMade && !initialUploadApproved }
+
     var pendingCount: Int { outbox.filter { $0.rejectedCode == nil }.count }
     var rejected: [OutboxEntry] { outbox.filter { $0.rejectedCode != nil } }
 }

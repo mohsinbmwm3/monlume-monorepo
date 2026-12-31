@@ -117,6 +117,33 @@ final class OAuthSessionTests: XCTestCase {
         XCTAssertEqual(q["prompt"], "login"); XCTAssertEqual(q["scope"], "monlume/read monlume/export"); XCTAssertEqual(browser.ephemeral, [true]); XCTAssertEqual(tokens.token, "main")
     }
 
+    func testEndingAStepUpReturnsToTheOrdinarySession() async throws {
+        tokens.token = "main"
+        browser.answer = { "monlume://auth/callback?code=abc&state=\($0["state"]!)" }
+        endpoint.replies = [Self.reply("step", refresh: "step-refresh"), (200, "{}"), Self.reply("ordinary", refresh: "main-2")]
+        let s = session()
+        try await s.signIn(forceLogin: true, scopes: ["monlume/read", "monlume/export"])
+        var t = try await s.accessToken(); XCTAssertEqual(t, Self.jwt("step"))
+        await s.endStepUp()
+        XCTAssertEqual(endpoint.forms.last?.path, "revoke"); XCTAssertEqual(endpoint.forms.last?.form["token"], "step-refresh"); XCTAssertEqual(tokens.token, "main")
+        t = try await s.accessToken(); XCTAssertEqual(t, Self.jwt("ordinary")); XCTAssertEqual(tokens.token, "main-2")
+        await s.endStepUp(); XCTAssertEqual(endpoint.forms.count, 3)      // nothing left to end
+    }
+
+    func testARotationThatFinishesDuringAStepUpIsNotLost() async throws {
+        tokens.token = "main"; let s = session()
+        var released: CheckedContinuation<Void, Never>?
+        let started = expectation(description: "refresh started")
+        endpoint.gate = { await withCheckedContinuation { released = $0; started.fulfill() } }
+        browser.answer = { "monlume://auth/callback?code=abc&state=\($0["state"]!)" }
+        endpoint.replies = [Self.reply("step"), Self.reply("late", refresh: "main-2")]
+        let pending = Task { await s.refresh() }
+        await fulfillment(of: [started], timeout: 2); endpoint.gate = nil
+        try await s.signIn(forceLogin: true, scopes: ["monlume/read"])
+        released?.resume(); _ = await pending.value
+        XCTAssertEqual(tokens.token, "main-2"); let t = try await s.accessToken(); XCTAssertEqual(t, Self.jwt("step"))
+    }
+
     func testConfigurationRefusesInsecureOrMixedEndpoints() {
         var c = config; c.tokenEndpoint = URL(string: "http://login.example.test/oauth2/token")!
         XCTAssertThrowsError(try c.validate())
