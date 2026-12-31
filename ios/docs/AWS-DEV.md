@@ -36,6 +36,6 @@ password and then a new one; the app does not handle passwords itself.
 
 ## Live checks still to run (not run by the assistant)
 
-Sign-in and temporary password change; token refresh after 1 hour; relaunch restores the session; sign-out; `/v1/me` 200 signed in;
+Sign-in and temporary password change; token refresh after 10 minutes; relaunch restores the session; sign-out; `/v1/me` 200 signed in;
 initial sync, incremental push/pull and conflict resolution across two installs; a second account sees none of the first
 account's data; export; cloud wipe then re-consent; records present in DynamoDB; `npm run test:aws` in `backend/`.

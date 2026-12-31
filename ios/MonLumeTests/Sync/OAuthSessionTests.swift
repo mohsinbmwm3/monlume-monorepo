@@ -52,7 +52,7 @@ final class OAuthSessionTests: XCTestCase {
         let q = Self.query(browser.urls[0]), f = endpoint.forms[0].form
         XCTAssertEqual(q["code_challenge_method"], "S256"); XCTAssertEqual(q["code_challenge"], PKCE.challenge(forVerifier: f["code_verifier"]!))
         XCTAssertEqual(f["grant_type"], "authorization_code"); XCTAssertEqual(f["code"], "abc"); XCTAssertNil(f["client_secret"])
-        XCTAssertEqual(tokens.token, "r1")
+        XCTAssertEqual(tokens.token, "r1"); XCTAssertEqual(browser.ephemeral, [true])     // no Safari cookies: switching accounts must ask who you are
         let t = try await s.accessToken(); XCTAssertEqual(t, Self.jwt("one")); XCTAssertEqual(endpoint.forms.count, 1)
     }
 

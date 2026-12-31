@@ -121,12 +121,13 @@ actor OAuthSession: TokenSource {
         self.config = config; self.runner = runner; self.store = store; self.post = post; self.now = now
     }
 
-    /// Interactive sign-in. `forceLogin` and a narrower `scopes` give the short-lived step-up session for export or deletion.
+    /// Interactive sign-in. Never shares cookies with Safari: otherwise "Use a different account" would silently sign the previous
+    /// account back in. `forceLogin` and a narrower `scopes` give the short-lived step-up session for export or deletion.
     func signIn(forceLogin: Bool = false, scopes: [String]? = nil) async throws {
         guard let runner else { throw OAuthError.notConfigured }
         let req = try AuthorizationRequest.make(config, forceLogin: forceLogin, scopes: scopes)
         let callback: URL
-        do { callback = try await runner.run(url: req.url, callbackScheme: config.redirectURI.scheme ?? "", ephemeral: forceLogin) }
+        do { callback = try await runner.run(url: req.url, callbackScheme: config.redirectURI.scheme ?? "", ephemeral: true) }
         catch { throw OAuthError.cancelled }
         let code = try CallbackValidator.code(from: callback, request: req, config: config)
         let tokens = try await tokenRequest(["grant_type": "authorization_code", "client_id": config.clientID, "code": code,
