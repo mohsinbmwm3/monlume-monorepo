@@ -1,7 +1,7 @@
 // MonLume AWS development environment (Debug builds only; see project.yml). Public identifiers only: no AWS credentials,
 // client secrets or signing keys belong here. Hosts are written without "https://" because "//" starts a comment in xcconfig.
 //
-// Fill the three Cognito values from the deployed stack outputs:
+// The three Cognito values come from the deployed stack outputs (public identifiers; the app client has no secret):
 //   aws cloudformation describe-stacks --stack-name <stack> --region us-east-1 --query "Stacks[0].Outputs" --output table
 //   UserPoolId       -> MONLUME_COGNITO_POOL_ID      (us-east-1_XXXXXXXXX)
 //   UserPoolClientId -> MONLUME_COGNITO_CLIENT_ID
@@ -10,6 +10,6 @@
 
 MONLUME_API_HOST = cnyqvzuzn3.execute-api.us-east-1.amazonaws.com
 MONLUME_AWS_REGION = us-east-1
-MONLUME_COGNITO_POOL_ID =
-MONLUME_COGNITO_CLIENT_ID =
-MONLUME_COGNITO_DOMAIN_HOST =
+MONLUME_COGNITO_POOL_ID = us-east-1_Akhlxa3Ks
+MONLUME_COGNITO_CLIENT_ID = 5ddb7383uqsknmt6hrsuodsekk
+MONLUME_COGNITO_DOMAIN_HOST = monlume-dev-845346050401.auth.us-east-1.amazoncognito.com

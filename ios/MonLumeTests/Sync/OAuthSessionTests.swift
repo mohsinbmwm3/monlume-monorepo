@@ -149,6 +149,13 @@ final class OAuthSessionTests: XCTestCase {
         XCTAssertThrowsError(try c.validate())
         c = config; c.tokenEndpoint = URL(string: "https://other.example.test/oauth2/token")!
         XCTAssertThrowsError(try c.validate())
-        XCTAssertNil(OAuthEnvironment.configuration())                    // no real pool is configured in this build
+    }
+
+    /// Debug builds point at the personal development pool, and only over HTTPS with the app's own redirect.
+    func testTheDevelopmentPoolIsConfigured() throws {
+        let c = try XCTUnwrap(OAuthEnvironment.configuration())
+        XCTAssertEqual(c.issuer.absoluteString, "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_Akhlxa3Ks")
+        XCTAssertEqual(c.authorizationEndpoint.host, "monlume-dev-845346050401.auth.us-east-1.amazoncognito.com"); XCTAssertEqual(c.redirectURI.absoluteString, "monlume://auth/callback")
+        XCTAssertFalse(c.scopes.contains { $0.contains("export") || $0.contains("delete") })     // sensitive scopes only in a step-up
     }
 }
