@@ -1,7 +1,7 @@
 import XCTest
 @testable import MonLume
 
-/// The token lifecycle against test adapters. Cognito itself has never been exercised.
+/// The token lifecycle against test adapters. No real sign-in happens here.
 final class OAuthSessionTests: XCTestCase {
     final class Browser: AuthorizationSessionRunner {
         var urls: [URL] = [], ephemeral: [Bool] = []

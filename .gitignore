@@ -28,6 +28,8 @@ build/
 *.xcarchive
 *.hmap
 
+ios/Config/Local.xcconfig
+
 # ---- Android / Gradle (reserved) ----
 android/.gradle/
 android/build/

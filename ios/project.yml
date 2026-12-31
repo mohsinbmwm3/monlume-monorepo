@@ -54,5 +54,8 @@ schemes:
     build:
       targets:
         MonLume: all
+    run:
+      # Off by default. Tick it (Edit Scheme > Run > Arguments) to set up the encrypted vault in a Debug build; Release ignores it.
+      commandLineArguments: { "-MonLumeVaultTesting": false }
     test:
       targets: [MonLumeTests]

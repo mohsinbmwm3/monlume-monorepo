@@ -1,7 +1,6 @@
 import Foundation
 
-/// Supplies and refreshes an OAuth 2.0 access token. The Cognito PKCE implementation is a later milestone; nothing
-/// in this milestone starts a live sign-in.
+/// Supplies and refreshes an OAuth 2.0 access token. `OAuthSession` is the Cognito implementation.
 protocol TokenSource {
     /// A currently valid access token, or nil when signed out. Throws a transport error when the token needs refreshing but the
     /// server can't be reached: being offline is not the same as being signed out.
@@ -39,7 +38,7 @@ protocol RefreshTokenStore {
 }
 
 /// Keychain-backed refresh token storage: this-device-only, not synchronized, readable after first unlock so a
-/// background refresh can work. Nothing calls it in this milestone.
+/// background refresh can work.
 struct KeychainRefreshTokenStore: RefreshTokenStore {
     var keychain: KeychainStoring = SystemKeychainStore(service: "app.monlume.auth")
     var account = "refresh-token"

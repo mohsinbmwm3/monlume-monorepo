@@ -13,3 +13,6 @@ MONLUME_AWS_REGION = us-east-1
 MONLUME_COGNITO_POOL_ID = us-east-1_Akhlxa3Ks
 MONLUME_COGNITO_CLIENT_ID = 5ddb7383uqsknmt6hrsuodsekk
 MONLUME_COGNITO_DOMAIN_HOST = monlume-dev-845346050401.auth.us-east-1.amazoncognito.com
+
+// Your own signing team, kept out of Git and safe from regenerating the project: DEVELOPMENT_TEAM = XXXXXXXXXX
+#include? "Local.xcconfig"
