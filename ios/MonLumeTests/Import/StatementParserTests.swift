@@ -65,6 +65,26 @@ final class StatementParserTests: XCTestCase {
         for secret in ["8,618", "8618", "JANE", "EXAMPLE", "20/11"] { XCTAssertFalse(layout.contains(secret), secret) }
         XCTAssertTrue(layout.lowercased().contains("total amount due"))
     }
+
+    // MARK: Whose statement, and what each line is
+
+    func testAnIssuerNamedInsideTransactionsDoesNotDecideTheFormat() throws {
+        let s = try card(F.hsbc.replacingOccurrences(of: "EXAMPLE BOOKS MUMBAI", with: "ICICI CREDIT CARD EXAMPLE"))
+        XCTAssertEqual(s.issuer, .hsbc); XCTAssertEqual(s.difference, .zero)
+        XCTAssertEqual(try card(F.hsbc + "\nPay from any bank: ICICI Bank credit card NEFT, RBL credit card NEFT").issuer, .hsbc)
+        let bank = F.bank.replacingOccurrences(of: "RENT TRANSFER", with: "ICICI CREDIT CARD BILL") + "\nAsk about our Example credit card"
+        guard case .bank(let b)? = StatementParser.parse(StatementText(plain: bank)) else { return XCTFail("a bank statement was read as a card statement") }
+        XCTAssertEqual(b.issuer, .other); XCTAssertEqual(b.closingBalance, .rupees(115_000)); XCTAssertEqual(b.balanceBreaks, 0)
+        XCTAssertEqual(BankStatementParser.issuer(StatementText(plain: "Warbler Cooperative Bank")), .other)
+    }
+    func testMoneyComingBackIsNotSpendingOrAPayment() {
+        let c = LineClassifier.category
+        for t in ["UPI REFUND EXAMPLE FOODS", "IMPS CASHBACK", "SAMPLE STORE CHARGEBACK"] { XCTAssertEqual(c(t, .credit), .refund, t) }
+        for t in ["PAYMENT REVERSAL", "NEFT RETURNED", "CHEQUE DISHONOURED", "REFUND REVERSED EXAMPLE", "REVERSAL OF PAYMENT"] { XCTAssertEqual(c(t, .debit), .adjustment, t) }
+        for t in ["LATE FEE REVERSAL", "GST REVERSAL", "FINANCE CHARGES WAIVED"] { XCTAssertEqual(c(t, .credit), .reversal, t) }
+        XCTAssertEqual(c("PAYMENT RETURN CHARGES", .debit), .otherFee); XCTAssertEqual(c("BBPS PAYMENT RECEIVED", .credit), .payment); XCTAssertEqual(c("AMAZON PAY EMI CONVERSION", .credit), .emiConversion)
+        XCTAssertEqual(c("RETURN GIFTS SHOP", .debit), .purchase); XCTAssertEqual(c("UPI EXAMPLE CAFE", .debit), .purchase)
+    }
 }
 
 final class StatementFileReaderTests: XCTestCase {

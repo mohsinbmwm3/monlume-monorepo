@@ -53,6 +53,27 @@ final class ImportPlannerTests: XCTestCase {
         try add(old, to: &d, target: .existing(c.id), sha: "old")
         XCTAssertEqual(d.cards[0], c); XCTAssertEqual(d.statements.count, 2)
     }
+    func testABalanceTypedAfterTheStatementIsKeptUnlessTheUserAgrees() throws {
+        var d = FinanceData.empty
+        d.cards = [CardAccount(id: "c", name: "Mine", limit: nil, remainingBilled: .rupees(3_000), postedUnbilled: .zero, futureEMIPrincipal: .zero, pending: .zero, dueDate: nil, provenance: .manual)]
+        func plan() throws -> P.CardPlan { try P.plan(card: icici, target: .existing("c"), source: source(), data: d) }
+        XCTAssertEqual(try plan().typedLater, .init(date: nil))                                            // typed, no date known
+        d.origins[BalanceOrigin.key(card: "c")] = BalanceOrigin(kind: .manual, amount: .rupees(3_000), asOf: date("25/12/2026"))
+        XCTAssertEqual(try plan().typedLater, .init(date: date("25/12/2026")))
+        d.origins[BalanceOrigin.key(card: "c")]?.asOf = date("10/12/2026"); XCTAssertNil(try plan().typedLater)     // the statement is newer
+        d.origins[BalanceOrigin.key(card: "c")] = BalanceOrigin(kind: .calculated, amount: .rupees(3_000), asOf: date("25/12/2026")); XCTAssertNil(try plan().typedLater)   // recorded payments are allowed for
+        d.cards[0].remainingBilled = .zero; XCTAssertNil(try plan().typedLater)
+    }
+    func testAnotherDescriptionOrAnotherCardNumberIsPointedOut() throws {
+        var d = FinanceData.empty; try add(icici, to: &d); let id = d.cards[0].id
+        var other = icici; other.totalDue = nil; other.lines = [icici.lines[1]]; other.lines[0].title = "Same shop, other wording"; other.lastFour = "0001"
+        let p = try P.plan(card: other, target: .existing(id), source: source("b"), data: d)
+        XCTAssertEqual(p.newCount, 1); XCTAssertTrue(p.issues.contains { $0.contains("different description") }); XCTAssertTrue(p.wrongCard)
+        var s = bank(); let a = BankAccount(id: "a", institution: "Example", name: "Main", lastFour: "0002"); d.bankAccounts = [a]
+        d.balances = [AccountBalance(id: "b", accountID: "a", asOf: s.closingDate!, amount: .rupees(1), provenance: .manual, sourceID: "manual")]
+        let q = try P.plan(bank: s, target: .existing("a"), source: source("c"), data: d); XCTAssertTrue(q.wrongAccount); XCTAssertTrue(q.issues.contains { $0.contains("same day") })
+        s.lastFour = "0002"; XCTAssertFalse(try P.plan(bank: s, target: .existing("a"), source: source("c"), data: d).wrongAccount)
+    }
     func testAMismatchIsFlaggedNotVerified() throws {
         var s = icici; s.lines.removeLast(); var d = FinanceData.empty
         XCTAssertTrue(P.issues(s).contains { $0.contains("28.00") })

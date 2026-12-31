@@ -153,6 +153,10 @@ private struct CardImportPreview: View {
             if p.confirmedCount > 0 { LabeledContent("Match ones you entered", value: "\(p.confirmedCount)") }
             if let billed = p.billedAfter, p.isNewest {
                 Toggle("Update the card's balance", isOn: $importer.updateBalance)
+                if let t = p.typedLater {
+                    Text(t.date.map { "You entered this card's balance on \($0.formatted(date: .abbreviated, time: .omitted)), after this statement. It stays unless you turn this on." }
+                         ?? "You entered this card's balance yourself. It stays unless you turn this on.").font(.footnote).foregroundStyle(Theme.secondaryText)
+                }
                 if importer.updateBalance {
                     if let c = p.cardID.flatMap(store.card) { amountRow("Billed now", c.remainingBilled) }
                     amountRow("Billed after import", billed)

@@ -62,6 +62,16 @@ import XCTest
         XCTAssertTrue(i.needsCashAnswer); XCTAssertFalse(i.canSave); i.cashIncludesAccount = true; i.save()
         XCTAssertEqual(store.data.totalCash, .rupees(200_000)); XCTAssertEqual(store.data.cash, .rupees(85_000))
     }
+    func testAnOldStatementDoesNotReplaceABalanceTypedLater() async throws {
+        let (store, i, _) = make(); store.addCard(name: "Mine", limit: nil, billed: .rupees(3_000)); let id = store.data.cards[0].id
+        let old = StatementFixtures.rbl.replacingOccurrences(of: "2026", with: "2025")
+        await i.load(.success(StatementFixtures.pdf(old))); i.cardTarget = .existing(id)
+        XCTAssertFalse(i.updateBalance); i.save()
+        XCTAssertEqual(store.data.cards[0].remainingBilled, .rupees(3_000)); XCTAssertEqual(store.data.statements.count, 1); XCTAssertEqual(store.origin(card: store.data.cards[0]).kind, .manual)
+        try store.undoImport(store.data.imports[0].id); i.discard()
+        await i.load(.success(StatementFixtures.pdf(old))); i.cardTarget = .existing(id); i.updateBalance = true; i.save()
+        XCTAssertEqual(store.data.cards[0].remainingBilled, .rupees(1_590))
+    }
     func testManualChangesAreLabelled() {
         let (store, _, _) = make(); store.addCard(name: "A", limit: nil, billed: .rupees(500)); store.updateCash(.rupees(900)); let c = store.data.cards[0]
         XCTAssertEqual(store.origin(card: c).kind, .manual); XCTAssertEqual(store.cashOrigin.kind, .manual)

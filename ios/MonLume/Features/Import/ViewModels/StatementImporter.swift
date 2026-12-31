@@ -21,7 +21,12 @@ final class StatementImporter {
     var accountTarget: ImportPlanner.AccountTarget?
     var newName = ""
     var newInstitution = ""
-    var updateBalance = true
+    /// On, unless it would replace a balance the user typed after the statement was printed. Their own choice wins either way.
+    var updateBalance: Bool {
+        get { if let balanceChoice { return balanceChoice }; if case .success(let p)? = cardPlan { return p.typedLater == nil }; return true }
+        set { balanceChoice = newValue }
+    }
+    private var balanceChoice: Bool?
     /// Whether hand-entered cash already includes this new account. nil until the user answers.
     var cashIncludesAccount: Bool?
     var acceptsProblems = false
@@ -140,6 +145,8 @@ final class StatementImporter {
 
     /// The document's own figures don't agree, or part of it couldn't be read.
     var hasProblems: Bool {
+        if case .success(let p)? = cardPlan, p.wrongCard { return true }
+        if case .success(let p)? = bankPlan, p.wrongAccount { return true }
         if let c = card { return (c.difference ?? .zero) != .zero || !c.unreadRows.isEmpty }
         if let b = bank { return b.balanceBreaks > 0 || !b.unreadRows.isEmpty }
         return false
@@ -182,6 +189,6 @@ final class StatementImporter {
     private func reset() { generation += 1; file = nil; hasPending = false; insideSettings = false; clearDocument(); saveError = nil; phase = .idle }
     private func clearDocument() {
         card = nil; bank = nil; source = nil; cardTarget = nil; accountTarget = nil; newName = ""; newInstitution = ""
-        updateBalance = true; cashIncludesAccount = nil; acceptsProblems = false
+        balanceChoice = nil; cashIncludesAccount = nil; acceptsProblems = false
     }
 }

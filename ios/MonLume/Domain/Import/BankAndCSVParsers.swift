@@ -8,8 +8,9 @@ enum BankStatementParser {
     private static let openingRow = Pattern(#"\b(opening balance|b/f|brought forward)\b"#)
     private static let anyAmount = Pattern(#"[0-9]\.[0-9]{2}(?![0-9])"#)
 
-    static func looksLikeOne(_ t: StatementText) -> Bool {
-        t.contains(#"\bbalance\b"#) && t.contains(#"withdrawal|deposit|\bdebit\b|\bnarration\b|\bparticulars\b"#) && !t.contains(#"minimum (amount|payment) due"#)
+    static func looksLikeOne(_ text: StatementText) -> Bool {
+        let t = text.withoutTransactions
+        return t.contains(#"\bbalance\b"#) && t.contains(#"withdrawal|deposit|\bdebit\b|\bnarration\b|\bparticulars\b"#) && !t.contains(#"\bmin(imum)?\.? (amt|amount|payment)\.? due|minimum due|total (amount|payment) due|\btotal dues?\b"#)
     }
 
     static func parse(_ text: StatementText) -> ParsedBankStatement {
@@ -71,12 +72,9 @@ enum BankStatementParser {
     }
 
     static func issuer(_ t: StatementText) -> Issuer {
-        let head = StatementText(lines: Array(t.lines.prefix(15)))
-        if head.contains(#"icici"#) { return .iciciAmazonPay }
-        if head.contains(#"scapia|federal bank"#) { return .scapiaFederal }
-        if head.contains(#"hsbc"#) { return .hsbc }
-        if head.contains(#"rbl"#) { return .rbl }
-        return .other
+        let head = StatementText(lines: Array(t.lines.prefix(15))).withoutTransactions.joined
+        let names: [(Issuer, String)] = [(.iciciAmazonPay, #"\bicici"#), (.scapiaFederal, #"\bscapia|\bfederal bank"#), (.hsbc, #"\bhsbc"#), (.rbl, #"\brbl"#)]
+        return names.compactMap { i, p in head.range(of: p, options: [.regularExpression, .caseInsensitive]).map { (i, $0.lowerBound) } }.min { $0.1 < $1.1 }?.0 ?? .other
     }
     /// The bank's own name: `Issuer` labels name card products.
     static func bankName(_ i: Issuer) -> String? {
@@ -170,8 +168,9 @@ enum CSVStatementParser {
 enum StatementParser {
     /// nil when the document is neither a card nor a bank statement.
     static func parse(_ text: StatementText) -> ParsedDocument? {
-        if let f = CardStatementFormat.detect(text) { return .card(CardStatementParser.parse(text, format: f)) }
+        // First, because a bank account statement usually mentions credit cards too. Read as a card, its balances would become amounts.
         if BankStatementParser.looksLikeOne(text) { return .bank(BankStatementParser.parse(text)) }
+        if let f = CardStatementFormat.detect(text) { return .card(CardStatementParser.parse(text, format: f)) }
         return nil
     }
 }

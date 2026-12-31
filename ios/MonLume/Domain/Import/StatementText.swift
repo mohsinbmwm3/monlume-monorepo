@@ -43,6 +43,13 @@ struct StatementText: Equatable {
 
     func contains(_ pattern: String) -> Bool { joined.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil }
 
+    /// Everything except rows that start with a date and hold an amount.
+    var withoutTransactions: StatementText {
+        let anyYear = StatementDate.make(2050, 12, 31), amount = Pattern(#"[0-9]\.[0-9]{2}(?![0-9])"#)
+        var out = self; out.lines.removeAll { l in StatementDate.prefix(l.text, statementDate: anyYear).map { amount.matches($0.rest) } ?? false }
+        return out
+    }
+
     /// Replaces anything as long as a card number with its last four digits.
     static func maskNumbers(_ s: String) -> String {
         var out = s

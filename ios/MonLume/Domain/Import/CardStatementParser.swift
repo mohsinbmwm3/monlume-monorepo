@@ -11,7 +11,9 @@ enum LineClassifier {
     private static let annual = Pattern(#"\b(annual|joining|renewal|membership)\b.*\b(fees?|charges?)\b"#)
     private static let forex = Pattern(#"\bmark[ -]?up\b|\bforex\b|\bcurrency conversion\b|\bdcc\b"#)
     private static let fee = Pattern(#"\b(fee|fees|surcharge)\b|\b(over ?limit|cash advance|service|return|overdue) charges?\b"#)
-    private static let undone = Pattern(#"\b(reversal|reversed|waiver|waived|rev)\b"#)
+    private static let undone = Pattern(#"\b(reversal|reversed|waiver|waived|rev|refund|refunded|cash ?back|charge ?back)\b"#)
+    /// Money that came back out: a payment that bounced or a refund that was taken back. It is a debit but not spending.
+    private static let bounced = Pattern(#"\b(payment|refund|cash ?back|neft|imps|autopay|auto ?debit|cheque)\b.*\b(reversal|reversed|returned|dishonou?red|bounced)\b|\b(reversal|return|dishonou?r) of (payment|refund|cheque)\b"#)
     private static let emi = Pattern(#"\b(emi)\b|\bconver(ted|sion)\b"#)
     private static let payment = Pattern(#"\bpayments?\b|\bbbps\b|\bneft\b|\bimps\b|\bupi\b|\bautopay\b|\bauto ?debit\b|\bthank you\b|\bbilldesk\b"#)
     private static let instalment = Pattern(#"<?\b([0-9]{1,2})\s*/\s*([0-9]{1,2})\b>?"#)
@@ -32,6 +34,7 @@ enum LineClassifier {
         if forex.matches(title) { return .forexMarkup }
         if principal.matches(title) { return .emiInstalment }
         if fee.matches(title) { return .otherFee }
+        if bounced.matches(title) { return .adjustment }
         return .purchase
     }
 
@@ -86,10 +89,17 @@ struct CardStatementFormat {
         CardStatementFormat(issuer: .scapiaFederal, identify: [#"scapia"#], statementDate: [#"statement date"#, #"statement generated on"#, #"bill date"#],
                             dropPrefix: #"^[·|,\s]*[0-9]{1,2}:[0-9]{2}(:[0-9]{2})?\s*(am|pm)?\s*[·|]?\s*"#),
         CardStatementFormat(issuer: .hsbc, identify: [#"hsbc"#, #"credit card|minimum payment due"#], statementDate: [#"statement date"#]),
-        CardStatementFormat(issuer: .rbl, identify: [#"rbl"#, #"credit card|supercard|min(imum)?\.? (amt|amount)\.? due"#], statementDate: [#"statement date"#, #"bill date"#]),
+        CardStatementFormat(issuer: .rbl, identify: [#"\brbl"#, #"credit card|supercard|min(imum)?\.? (amt|amount)\.? due"#], statementDate: [#"statement date"#, #"bill date"#]),
         CardStatementFormat(issuer: .other, identify: [#"credit card"#, #"min(imum)?\.? (amt|amount|payment)\.? due"#], statementDate: [#"statement date"#, #"bill date"#, #"statement generated on"#]),
     ]
-    static func detect(_ t: StatementText) -> CardStatementFormat? { known.first { f in f.identify.allSatisfy(t.contains) } }
+    /// Transactions name other banks all the time ("ICICI credit card payment"), so only the rest of the document counts. If it names several
+    /// issuers, for example in payment instructions, the first one is whose statement it is.
+    static func detect(_ t: StatementText) -> CardStatementFormat? {
+        let own = t.withoutTransactions, text = own.joined
+        func position(_ f: CardStatementFormat) -> String.Index? { text.range(of: f.identify[0], options: [.regularExpression, .caseInsensitive])?.lowerBound }
+        let named = known.filter { $0.issuer != .other && $0.identify.allSatisfy(own.contains) }
+        return named.min { position($0)! < position($1)! } ?? known.first { $0.issuer == .other && $0.identify.allSatisfy(own.contains) }
+    }
 }
 
 enum CardStatementParser {

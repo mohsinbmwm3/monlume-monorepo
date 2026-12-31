@@ -5,7 +5,8 @@ import Foundation
 /// Rules:
 ///  - A file, or a statement period, that is already imported is refused.
 ///  - A transaction already in the ledger is not added twice. One the user typed by hand is confirmed rather than duplicated.
-///  - Only a card's newest statement changes its balance. Older ones are history.
+///  - Only a card's newest statement changes its balance. Older ones are history. A balance the user typed after the statement was printed
+///    stays unless they choose to replace it.
 ///  - What doesn't add up is imported as printed and flagged. It is never adjusted to fit.
 enum ImportPlanner {
     enum Failure: Error, Equatable {
@@ -42,7 +43,12 @@ enum ImportPlanner {
         /// Balance after payments the user recorded since the statement date.
         var billedAfter: Money?
         var paymentsSince: Money
+        /// The user typed a balance after this statement was printed. It is only replaced if they say so.
+        var typedLater: TypedBalance?
+        /// Earlier imports to this card were for a different card number.
+        var wrongCard: Bool
         var issues: [String]
+        struct TypedBalance: Equatable { var date: Date? }
         func count(_ p: (LineMatch) -> Bool) -> Int { matches.values.filter(p).count }
         var newCount: Int { count { $0 == .new } }
         var duplicateCount: Int { count { if case .duplicate = $0 { true } else { false } } }
@@ -105,8 +111,21 @@ enum ImportPlanner {
         let since = s.statementDate.map { end in
             data.entries.filter { $0.cardID == cardID && $0.kind == .payment && $0.provenance == .manual && !confirmed.contains($0.id) && day($0.date) > day(end) }.map(\.amount).total()
         } ?? .zero
+        var issues = issues(s)
+        // The same transaction can read differently in a PDF, a CSV and an email. Never merged on a guess, but never added without saying so.
+        let alike = s.lines.filter { l in matches[l.id] == .new && take(l, entryKind(l.category)!, { $0.sourceID != "manual" && sameDay($0.date, l.date) }) != nil }.count
+        if alike > 0 { issues.append("\(alike) new transaction\(alike == 1 ? " has" : "s have") the same date and amount as one already recorded, but a different description. Check that \(alike == 1 ? "it isn't" : "they aren't") a duplicate.") }
+        let earlier = Set(data.imports.filter { cardID != nil && $0.cardID == cardID }.compactMap(\.lastFour)), wrongCard = s.lastFour.map { !earlier.isEmpty && !earlier.contains($0) } ?? false
+        if wrongCard { issues.append("This file is for a card ending \(s.lastFour!), but earlier imports to this card were for one ending \(earlier.sorted().joined(separator: ", ")).") }
+
+        var typed: CardPlan.TypedBalance?
+        if let end = s.statementDate, let c = data.cards.first(where: { $0.id == cardID }), c.remainingBilled != .zero {
+            if let o = data.origins[BalanceOrigin.key(card: c.id)], o.amount == c.remainingBilled {
+                if o.kind == .manual, let d = o.asOf ?? o.updatedAt, day(d) > day(end) { typed = .init(date: d) }
+            } else if c.provenance == .manual { typed = .init(date: nil) }           // typed, but on another device or before dates were kept
+        }
         return CardPlan(statement: s, cardID: cardID, matches: matches, isNewest: isNewest, billedAfter: s.isComplete ? max(.zero, s.totalDue! - since) : nil, paymentsSince: since,
-                        issues: issues(s))
+                        typedLater: isNewest ? typed : nil, wrongCard: wrongCard, issues: issues)
     }
 
     static func issues(_ s: ParsedCardStatement) -> [String] {
@@ -208,6 +227,7 @@ enum ImportPlanner {
         var accountID: String?
         var duplicates: Set<String>               // parsed line ids
         var isNewest: Bool
+        var wrongAccount: Bool
         var issues: [String]
         var newCount: Int { statement.lines.count - duplicates.count }
     }
@@ -228,7 +248,12 @@ enum ImportPlanner {
         if s.closingBalance == nil { issues.append("No closing balance was found, so the account balance won't change.") }
         let latest = accountID.flatMap { id in data.balances.filter { $0.accountID == id && $0.adjustment == nil }.map(\.asOf).max() }
         let isNewest = s.closingDate.map { d in latest.map { day($0) <= day(d) } ?? true } ?? false
-        return BankPlan(statement: s, accountID: accountID, duplicates: duplicates, isNewest: isNewest, issues: issues)
+        if let d = s.closingDate, let c = s.closingBalance, let old = data.balances.first(where: { $0.accountID == accountID && $0.adjustment == nil && sameDay($0.asOf, d) }), old.amount != c {
+            issues.append("A different balance, \(exact(old.amount)), is already recorded for the same day. Importing replaces it.")
+        }
+        let known = data.bankAccounts.first { $0.id == accountID }?.lastFour, wrong = known != nil && s.lastFour != nil && known != s.lastFour
+        if wrong { issues.append("This file is for an account ending \(s.lastFour!), but you chose the one ending \(known!).") }
+        return BankPlan(statement: s, accountID: accountID, duplicates: duplicates, isNewest: isNewest, wrongAccount: wrong, issues: issues)
     }
 
     /// `cashIncludesAccount`: the hand-entered cash figure already counts this account, so it is reduced to avoid counting the money twice.
