@@ -142,7 +142,7 @@ private struct GmailConsentView: View {
                     Label("Can't send, change or delete mail", systemImage: "envelope.badge.shield.half.filled")
                     Label("Doesn't keep the files or their passwords, or send them or your Gmail access to MonLume's servers", systemImage: "icloud.slash")
                 }
-                Section { Text("Google's permission covers all your mail, because it has nothing narrower that can read attachments. This is separate from signing in to MonLume. If you've turned on cloud sync, the card statements and balances you import are uploaded like any others.").font(.footnote) }
+                Section { Text("Google's permission covers all your mail, because it has nothing narrower that can read attachments. This is separate from signing in to MonLume. What you import from Gmail stays on this phone, even if cloud sync is on.").font(.footnote) }
                 Section { Button("Continue to Google", action: agree) }
             }
             .navigationTitle("Connect Gmail").navigationBarTitleDisplayMode(.inline)

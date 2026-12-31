@@ -124,7 +124,7 @@ enum PrivacySummary {
     static func text(syncing: Bool, gmail: Bool) -> String {
         let cloud = syncing ? "Cloud sync is on: your records are also stored on MonLume's servers, where the service can read them."
                             : "Cloud sync is off, so your records stay on this device."
-        let mail = gmail ? " Gmail is connected: this device asks Google for statement emails directly, and MonLume's servers never see them." : ""
+        let mail = gmail ? " Gmail is connected: this device asks Google for statement emails directly. What you import from them stays on this device." : ""
         return cloud + mail + " No bank connection is configured." + (syncing || gmail ? "" : " Nothing leaves this device.")
     }
 }

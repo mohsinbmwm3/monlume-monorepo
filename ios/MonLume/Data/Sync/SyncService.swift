@@ -510,9 +510,11 @@ final class SyncService {
     /// `dropping` is a record the user agreed to remove here.
     private func rebuildLocal(_ m: inout SyncMetadata, before: SyncMetadata, dropping: String? = nil) {
         var recs = SyncCapture.priorRecords(m)
-        let local = RecordMapper.toWire(store.data, prior: SyncCapture.priorRecords(before), tombstones: Set(before.tombstones), now: now(), options: before.wireOptions).records
+        let mapped = RecordMapper.toWire(store.data, prior: SyncCapture.priorRecords(before), tombstones: Set(before.tombstones), now: now(), options: before.wireOptions), local = mapped.records
         // Only on this device so far. That includes one entered again under an id the cloud has retired: it can't sync, but it isn't lost.
         for (k, r) in local where recs[k] == nil && before.mirror[k] == nil && k != dropping { recs[k] = r }
+        // Figures from Gmail are never queued, so an unchanged cloud copy must not undo them. One changed elsewhere since is newer and wins.
+        for k in mapped.held where k != dropping && m.mirror[k] != nil && m.mirror[k]?.hash == before.mirror[k]?.hash { recs[k] = local[k] }
         if m.initialUploadApproved {
             for e in m.outbox { recs[e.key] = e.operation == .delete ? nil : local[e.key] ?? recs[e.key] }
         } else {

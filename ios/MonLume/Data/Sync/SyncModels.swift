@@ -46,6 +46,8 @@ struct SyncMetadata: Codable, Equatable {
     var serverFeatures: [String]?
     /// Bank transactions need their own yes, on top of sync itself.
     var includesBankTransactions: Bool?
+    /// Records from Gmail that are kept on this device.
+    var heldFromGmail: Int?
     var epoch: Int?
     var cursor: String?
     var mirror: [String: Mirrored] = [:]

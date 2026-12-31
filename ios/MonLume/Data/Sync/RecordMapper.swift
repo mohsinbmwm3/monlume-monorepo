@@ -17,13 +17,22 @@ enum RecordMapper {
     struct Output {
         var records: [String: WireRecord] = [:]        // keyed by "kind/id"
         var unsyncable: [String] = []                  // domain ids that can't be expressed on the wire
+        /// Keys whose content came from Gmail. They are in `records`, for merging on this device, but must not be uploaded.
+        var held: Set<String> = []
+
+        /// What may go to the server. A held record already there keeps the server's copy, so holding it doesn't read as a deletion.
+        func uploadable(prior: [String: WireRecord]) -> [String: WireRecord] {
+            var out = records
+            for k in held { out[k] = prior[k] }
+            return out
+        }
     }
 
     /// What may be sent beyond the records every server accepts.
     struct Options: Equatable { var bankTransactions = false, statementDetails = false }
 
     /// The contract's list. Anything else would be refused.
-    private static let documentProviders: Set = ["manual-import", "gmail", "account-aggregator", "bill-fetch"]
+    private static let documentProviders: Set = ["manual-import", "gmail"]
 
     static func key(_ kind: RecordKind, _ id: String) -> String { "\(kind.rawValue)/\(id)" }
     static func split(_ key: String) -> (RecordKind, String)? {
@@ -230,7 +239,43 @@ enum RecordMapper {
                 monthlyNonCardExpensesMinor: ms(pl.monthlyNonCardExpenses), cashReserveMinor: ms(pl.cashReserve), oneTimeBonusMinor: ms(pl.oneTimeBonus),
                 includeBonus: pl.includeBonus, months: pl.months)))
         }
+        out.held = heldKeys(data, out.records)
         return out
+    }
+
+    // MARK: Records from Gmail stay on this device
+
+    /// Everything that carries figures read from a Gmail attachment. Google's rules on keeping such data on a server haven't been settled for this
+    /// app (docs/DATA-SOURCES.md), so there is deliberately no setting that uploads it.
+    private static func heldKeys(_ data: FinanceData, _ records: [String: WireRecord]) -> Set<String> {
+        let gmail = data.imports.filter { $0.providerID == "gmail" }
+        guard let first = gmail.map(\.importedAt).min() else { return [] }
+        let ids = Set(gmail.map(\.id)), others = data.imports.filter { $0.providerID != "gmail" }
+        // Known only because of Gmail. Once a file is imported for the same card or account, its name and digits are known from that too.
+        let cards = Set(gmail.filter { g in g.createdCard && !others.contains { $0.cardID == g.cardID } }.compactMap(\.cardID))
+        let accounts = Set(gmail.filter { g in g.createdAccount && !others.contains { $0.accountID == g.accountID } }.compactMap(\.accountID))
+        // Balance, limit and due date last came from Gmail.
+        let positions = Set(data.cards.map(\.id).filter { id in data.imports.last { $0.cardID == id && $0.appliedCard != nil }.map { ids.contains($0.id) } ?? false })
+        let cash = gmail.contains { $0.appliedCash != nil }
+        var held = Set<String>()
+        for (k, r) in records {
+            let hold: Bool
+            switch r {
+            case .sourceDocument: hold = split(k).map { ids.contains($0.1) } ?? true
+            case .statement(let x): hold = ids.contains(x.sourceId) || cards.contains(x.cardId)
+            case .cardTransaction(let x): hold = x.sourceId.map(ids.contains) ?? false || cards.contains(x.cardId)
+            case .bankTransaction(let x): hold = x.sourceId.map(ids.contains) ?? false || accounts.contains(x.accountId)
+            case .balanceSnapshot(let x): hold = x.sourceRef.map(ids.contains) ?? false || accounts.contains(x.accountId) || (cash && x.accountId == cashAccountID)
+            case .cardSnapshot(let x): hold = positions.contains(x.cardId) || cards.contains(x.cardId)
+            case .creditCard: hold = split(k).map { cards.contains($0.1) } ?? true
+            case .bankAccount: hold = split(k).map { accounts.contains($0.1) } ?? true
+            case .loan(let x): hold = x.cardId.map(cards.contains) ?? false
+            case .netWorthSnapshot(let x): hold = x.date.date > first.addingTimeInterval(-86_400)      // a total that includes them
+            default: hold = false
+            }
+            if hold { held.insert(k) }
+        }
+        return held
     }
 
     // MARK: Wire → domain

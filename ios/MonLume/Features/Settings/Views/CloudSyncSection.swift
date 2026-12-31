@@ -68,6 +68,7 @@ struct CloudSyncSection: View {
                 .font(.footnote).foregroundStyle(Theme.warning)
         }
         if let n = m?.unsyncable.count, n > 0 { Text("\(n) record(s) can't be stored in the cloud and stay only on this device.").font(.footnote).foregroundStyle(Theme.warning) }
+        if let n = m?.heldFromGmail { Text("\(n) record\(n == 1 ? "" : "s") from Gmail stay\(n == 1 ? "s" : "") only on this device. Use Backup to protect them.").font(.footnote).foregroundStyle(Theme.secondaryText) }
         if sync.canSignIn, [SyncPhase.failed(.notSignedIn), .failed(.signInAgain)].contains(sync.phase) { Button("Sign in") { run { try await sync.signIn(); sync.syncNow() } } }
         Button(sync.isBusy ? "Syncing…" : "Sync now") { sync.syncNow() }.disabled(sync.isBusy)
         if sync.isBusy { Button("Cancel", role: .destructive) { sync.cancel() } }
