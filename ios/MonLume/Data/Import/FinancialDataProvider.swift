@@ -24,6 +24,8 @@ struct ProviderDescriptor: Identifiable, Equatable {
 enum ProviderRequest {
     /// The password is used for this one read and never stored.
     case file(Data, password: String?)
+    /// Everything one consent covers, between two dates.
+    case accounts(consentID: String, from: Date, to: Date)
 }
 
 struct ProvidedDocument: Equatable {

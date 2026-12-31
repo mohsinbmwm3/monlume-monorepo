@@ -34,6 +34,17 @@ struct CardsView: View {
             summary
             auditEntry
             tiles
+            if !store.data.statements.isEmpty {
+                NavigationLink { CardHistoryView() } label: {
+                    HStack {
+                        Label("Card debt trend", systemImage: "chart.bar").font(.subheadline.weight(.semibold))
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.secondaryText)
+                    }
+                    .fpCard()
+                }
+                .buttonStyle(.plain)
+            }
             if store.canImport { ImportStatementButton().font(.subheadline.weight(.semibold)).fpCard() }
             NavigationLink { LedgerView() } label: {
                 HStack {
@@ -155,6 +166,8 @@ struct CardDetailView: View {
             FPScroll {
                 CardTile(card: c, index: index)
 
+                CardBalancesSection(card: c)
+
                 VStack(alignment: .leading, spacing: 12) {
                     FPSectionHeader(title: "Exposure breakdown")
                     VStack(spacing: 0) {
@@ -179,6 +192,8 @@ struct CardDetailView: View {
                         actionRow("Record a payment", "arrow.left.arrow.right") { showPayment = true }
                         Divider().overlay(Theme.stroke)
                         actionRow("Edit limit and balances", "pencil") { showEdit = true }
+                        Divider().overlay(Theme.stroke)
+                        NavigationLink { CardHistoryView(cardID: c.id) } label: { rowLabel("Statement history", "chart.bar") }.buttonStyle(.plain)
                         Divider().overlay(Theme.stroke)
                         NavigationLink { AuditorView(cardID: c.id) } label: { rowLabel("Audit charges", "magnifyingglass") }.buttonStyle(.plain)
                         ForEach(plans) { p in

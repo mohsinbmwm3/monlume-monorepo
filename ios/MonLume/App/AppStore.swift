@@ -217,7 +217,7 @@ final class AppStore {
     }
     func origin(balance b: AccountBalance) -> BalanceOrigin {
         let record = data.imports.first { $0.id == b.sourceID }
-        return BalanceOrigin(kind: b.adjustment != nil || b.provenance == .estimated ? .calculated : record != nil ? (record!.providerID == MessagePlanner.providerID ? .message : .imported) : sync?.enabled == true ? .synced : Self.kind(b.provenance),
+        return BalanceOrigin(kind: b.adjustment != nil || b.provenance == .estimated ? .calculated : record != nil ? (record!.providerID == MessagePlanner.providerID ? .message : record!.providerID == AccountAggregatorProvider.id ? .provider : .imported) : sync?.enabled == true ? .synced : Self.kind(b.provenance),
                              amount: b.amount, asOf: b.asOf, updatedAt: record?.importedAt, sourceID: b.sourceID)
     }
     private static func kind(_ p: Provenance) -> BalanceOrigin.Kind {

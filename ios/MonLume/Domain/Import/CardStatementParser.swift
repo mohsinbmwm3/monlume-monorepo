@@ -43,6 +43,11 @@ enum LineClassifier {
         return .init(number: n, total: t)
     }
 
+    static func withoutInstalment(_ title: String) -> String {
+        guard let g = instalment.groups(title), let r = title.range(of: g[0]) else { return title }
+        return title.replacingCharacters(in: r, with: " ").split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
     /// Spending category for the ledger. A keyword guess, editable in the ledger.
     static func spending(_ title: String) -> String {
         let t = title.lowercased()

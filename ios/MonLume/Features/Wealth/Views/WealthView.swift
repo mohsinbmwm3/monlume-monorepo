@@ -229,7 +229,9 @@ struct WealthView: View {
                 }.buttonStyle(.plain)
                 ForEach(store.data.bankAccounts) { a in
                     Divider().overlay(Theme.stroke)
-                    if let b = store.data.latestBalance(a.id) { nwRow("\(a.institution) \(a.name)", b.amount, symbol: "building.columns", origin: store.origin(balance: b)) }
+                    if let b = store.data.latestBalance(a.id) {
+                        NavigationLink { BankAccountView(accountID: a.id) } label: { nwRow("\(a.institution) \(a.name)", b.amount, detail: "Balances and transactions", symbol: "building.columns", origin: store.origin(balance: b)) }.buttonStyle(.plain)
+                    }
                 }
                 Divider().overlay(Theme.stroke)
                 nwRow("Portfolio", nw.portfolio, symbol: "chart.pie")
