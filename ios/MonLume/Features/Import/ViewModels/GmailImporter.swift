@@ -48,7 +48,7 @@ final class GmailImporter {
         self.store = store; self.access = access; self.gmail = gmail; self.now = now
         reader = ManualImportProvider(descriptor: Self.descriptor)
     }
-    static let descriptor = ProviderDescriptor(id: providerID, name: "Gmail statements", kind: .email, status: .ready, isAuthoritative: false,
+    static let descriptor = ProviderDescriptor(id: providerID, name: "Gmail statements", kind: .email,
                                                detail: "Statement attachments in your own mailbox, read on this device.")
 
     /// False until a Google client id has been supplied for this build.

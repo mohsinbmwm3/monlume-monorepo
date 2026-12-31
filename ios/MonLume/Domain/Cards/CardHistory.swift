@@ -89,24 +89,19 @@ enum CardHistory {
         return (a, b, b.owed - a.owed)
     }
 
-    // MARK: Three different balances
+    // MARK: Two different balances
 
     /// What is known about one card's balance, kept apart because they answer different questions.
     struct Balances: Equatable {
+        struct Printed: Equatable { var amount: Money, asOf: Date }
         /// Printed on the newest statement. True on that date and not after.
-        var statement: (amount: Money, asOf: Date)?
+        var statement: Printed?
         /// Billed plus unbilled as recorded here now. Never live.
         var estimated: Money
-        /// Reported by a connected provider. nil unless one supplied it.
-        var provider: (amount: Money, asOf: Date?)?
-        static func == (a: Self, b: Self) -> Bool {
-            a.estimated == b.estimated && a.statement?.amount == b.statement?.amount && a.statement?.asOf == b.statement?.asOf && a.provider?.amount == b.provider?.amount && a.provider?.asOf == b.provider?.asOf
-        }
     }
-    static func balances(_ c: CardAccount, statements: [Statement], origin: BalanceOrigin) -> Balances {
+    static func balances(_ c: CardAccount, statements: [Statement]) -> Balances {
         let newest = statements.filter { $0.cardID == c.id }.max { ($0.periodEnd, $0.id) < ($1.periodEnd, $1.id) }
-        return Balances(statement: newest.map { ($0.printedClosingBalance, $0.periodEnd) }, estimated: c.remainingBilled + c.postedUnbilled,
-                        provider: origin.kind == .provider ? (origin.amount, origin.asOf) : nil)
+        return Balances(statement: newest.map { .init(amount: $0.printedClosingBalance, asOf: $0.periodEnd) }, estimated: c.remainingBilled + c.postedUnbilled)
     }
 
     // MARK: EMIs seen on statements

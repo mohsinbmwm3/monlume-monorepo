@@ -292,7 +292,7 @@ struct DataSourcesView: View {
             Section {
                 ImportStatementButton(insideSettings: true)
                 if !store.canImport { Text(store.isDemo ? "You're viewing demo data. Statements can only be added to your own data, in the encrypted vault." : ImportStoreError.needsVault.userMessage).font(.footnote).foregroundStyle(Theme.secondaryText) }
-            } footer: { Text("PDF or CSV, from Files or shared from another app. Credit cards: ICICI Amazon Pay, Scapia Federal Bank, HSBC and RBL Bank. Other layouts may work; check the preview.") }
+            } footer: { Text("PDF or CSV, from Files or shared from another app. Credit cards: ICICI Amazon Pay, Scapia Federal Bank, HSBC, RBL Bank and SBI Card. Bank accounts: statements with a running balance. Other layouts may work; check the preview.") }
             if let error { Section { Text(error).foregroundStyle(Theme.negative) } }
             if !store.data.cards.isEmpty || !store.data.bankAccounts.isEmpty || store.data.cash.paise > 0 {
                 Section("Balances") {
@@ -318,14 +318,7 @@ struct DataSourcesView: View {
                 }
             }
             Section { NavigationLink { GmailView() } label: { LabeledContent("Gmail", value: !gmail.isAvailable ? "Not available" : gmail.isConnected ? "Connected" : "Not connected") }; NavigationLink("Bank messages") { MessagesView() } }
-            Section {
-                ForEach(PlannedProviders.all) { p in
-                    VStack(alignment: .leading, spacing: 2) {
-                        LabeledContent(p.name, value: "Not available")
-                        if case .notConnected(let needs) = p.status { Text("Needs: \(needs)").font(.caption).foregroundStyle(Theme.secondaryText) }
-                    }
-                }
-            } header: { Text("Automatic sources") } footer: { Text("These aren't connected. MonLume never asks for bank passwords, card numbers, CVVs or OTPs.") }
+            Section { } footer: { Text("MonLume works from your statements. It isn't connected to any bank, and never asks for bank passwords, card numbers, CVVs or OTPs.") }
         }
         .readableWidth()
         .navigationTitle("Data sources").navigationBarTitleDisplayMode(.inline)

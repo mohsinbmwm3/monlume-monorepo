@@ -2117,8 +2117,6 @@ components:
           enum:
             - manual-import
             - gmail
-            - account-aggregator
-            - bill-fetch
         importedAt:
           type: string
           format: date-time

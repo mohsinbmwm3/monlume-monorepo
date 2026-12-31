@@ -163,20 +163,18 @@ struct CardHistoryView: View {
     }
 }
 
-/// Statement balance, today's estimate and a provider's figure, side by side so none is mistaken for another.
+/// The statement's balance and today's estimate, side by side so neither is mistaken for the other.
 struct CardBalancesSection: View {
     @Environment(AppStore.self) private var store
     let card: CardAccount
     var body: some View {
-        let origin = store.origin(card: card), b = CardHistory.balances(card, statements: store.data.statements, origin: origin)
+        let origin = store.origin(card: card), b = CardHistory.balances(card, statements: store.data.statements)
         VStack(alignment: .leading, spacing: 12) {
             FPSectionHeader(title: "Balance")
             VStack(spacing: 0) {
                 row("On the last statement", b.statement?.amount, note: b.statement.map { "True on \($0.asOf.short), not today" } ?? "No statement imported")
                 Divider().overlay(Theme.stroke)
-                row("Outstanding now, estimated", b.estimated, note: "Billed and unbilled amounts recorded here. \(origin.kind.label).")
-                Divider().overlay(Theme.stroke)
-                row("Confirmed by your bank", b.provider?.amount, note: b.provider.map { p in p.asOf.map { "As of \($0.short)" } ?? "Date not given" } ?? "Not available. MonLume isn't connected to any bank.")
+                row("Outstanding now, estimated", b.estimated, note: "What is recorded here, not a live balance. \(origin.kind.label).")
             }
             .fpCard(padding: 4)
         }

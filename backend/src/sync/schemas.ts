@@ -130,7 +130,7 @@ export const sourceDocumentData = z.strictObject({
   contentSha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   pageCount: z.number().int().min(0).max(5000).optional(),
   /** How the document reached the app, and when it was imported. Never the email, its address or the file name. */
-  provider: z.enum(['manual-import', 'gmail', 'account-aggregator', 'bill-fetch']).optional(),
+  provider: z.enum(['manual-import', 'gmail']).optional(),
   importedAt: timestamp.optional(),
 });
 

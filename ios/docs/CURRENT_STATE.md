@@ -8,4 +8,4 @@ export); OAuth with PKCE against mocks; PDF and CSV statement import, sharing in
 
 **Gated:** real data entry in Release builds (release gates in SECURITY.md). There is still no way to recover a vault after losing the device or deleting the app.
 
-**Not built:** Gmail, Account Aggregator and bill fetch (designs in `docs/DATA-SOURCES.md`), reminders, Excel files, scanned PDFs.
+**Not built:** reminders, Excel files, scanned PDFs. **Out of scope:** credit bureau, Account Aggregator, Bharat Connect, investment provider and payment connections (`docs/DATA-SOURCES.md`).

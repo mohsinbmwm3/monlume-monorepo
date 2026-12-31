@@ -1,7 +1,7 @@
 # Getting real financial data into MonLume
 
 Status on 31 Dec 2026: statement files, Gmail and bank messages are built and tested **with invented data only**. No real statement, email or
-message has been read. Account Aggregator has a tested adapter layer but no provider. Bill fetch is a design.
+message has been read. Supported card issuers: ICICI Amazon Pay, Scapia Federal Bank, HSBC, RBL Bank and SBI Card.
 
 ## How a source plugs in
 
@@ -13,8 +13,6 @@ from. Everything after that is shared: preview, validation, duplicate detection,
 | Statement files (PDF, CSV) | Built | Checking against real statements |
 | Gmail | Built, off | A Google client ID from you; Google's review for a public release |
 | Bank messages (pasted) | Built | Checking against real messages |
-| Account Aggregator | Adapter layer only, not connected | A regulated partner |
-| Credit card bill fetch | Design | A Bharat Connect (BBPS) operating unit or one of its agent institutions |
 
 ## Statement files
 
@@ -77,31 +75,15 @@ the available balance. It refuses OTPs, declined and future payments, and offers
 what a message added. iOS gives apps no access to the SMS inbox, and MonLume doesn't try to get around that. There is no share extension yet.
 Android is covered in [ANDROID-SMS.md](ANDROID-SMS.md).
 
-## Account Aggregator
+## Out of scope
 
-**Not connected to any bank.** `AccountAggregator.swift` defines what a provider must supply (consent, accounts, balances and transactions,
-revocation) and turns its answers into the same records as a statement. Tests use an invented provider: they cover inactive or expired consent,
-dates outside the consent, malformed amounts and repeat fetches. Adding a real provider means writing one `AggregatorConnection` and its screens.
+MonLume's scope is statement-based: statement files, statements found in Gmail, and bank messages the user pastes. It does not connect to
+credit bureaus, Account Aggregators, Bharat Connect (bill fetch), investment providers or payment processing, and the earlier adapter
+layer and designs for those were removed on 31 Dec 2026. The app says it isn't connected to any bank.
 
-**Eligibility.** Only an entity registered with and regulated by RBI, SEBI, IRDAI or PFRDA can receive data as a Financial Information User
-([Sahamati](https://sahamati.org.in/license-types-by-financial-regulators-rbi-sebi-irdai-pfrda/)). MonLume can't join by itself. The realistic route is an
-agreement with a regulated firm whose licence covers this use. This needs legal advice before any code.
+## Gmail-derived records and cloud sync
 
-**Flow**
-1. The user chooses banks, a purpose, a date range, how often, and an expiry.
-2. MonLume's server asks the partner to raise a consent request. The user approves it in the aggregator's own app or page. MonLume never sees bank credentials or OTPs.
-3. The partner receives encrypted data, decrypts it and passes on balances and transactions.
-4. They appear as "From your provider", with the bank's own as-of time. Differences from imported statements are shown, not overwritten.
-5. The user can pause or revoke. Revoking stops fetches and offers deletion of what was fetched.
-
-**Security.** Partner keys stay on the server, never in the app. Store the consent ID, scope and expiry with each record. Verify signatures and reject replays.
-Keep data no longer than the consent allows. The sync contract can now carry bank transactions; whether a consent permits that must be checked per provider.
-
-**Check with a partner:** which of your banks are live, and whether your card issuers share credit card data. Don't assume cards are covered.
-
-## Credit card bill fetch (design)
-
-Bharat Connect (BBPS) can return a card's bill amount and due date, and some issuers add the minimum due. Access goes through a Customer
-Operating Unit or a certified agent institution ([procedural guidelines](https://www.bharat-connect.com/strapi/uploads/Procedural_Guidelines_BBPS_June_24_V4_1_1e6f44afdd.pdf)).
-It is built for paying bills, not for monitoring. Search results also mention a 2024 NPCI circular limiting storage and display of fetched
-card bills; confirm its current text with a partner before designing storage. It returns no transactions, so statements remain necessary.
+Anything read from a Gmail attachment stays on the device, even when cloud sync is on: the source document, statement, transactions,
+balances that last came from it, any card or account known only from Gmail, and net worth totals that include them. There is no setting
+that uploads them. They are covered by the encrypted backup. This holds until Google's policy on keeping such data on a server is settled
+for this app. Once a statement file is imported for the same card or account, that card or account syncs normally.

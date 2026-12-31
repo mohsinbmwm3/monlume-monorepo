@@ -8,24 +8,16 @@ protocol FinancialDataProvider {
 }
 
 struct ProviderDescriptor: Identifiable, Equatable {
-    enum Kind: String { case manualImport, email, accountAggregator, billFetch }
-    enum Status: Equatable { case ready, notConnected(needs: String) }
+    enum Kind: String { case manualImport, email }
     var id: String
     var name: String
     var kind: Kind
-    var status: Status
-    /// True when the figures come straight from the institution rather than from a document the user supplied.
-    var isAuthoritative: Bool
     var detail: String
-
-    var origin: BalanceOrigin.Kind { isAuthoritative ? .provider : .imported }
 }
 
 enum ProviderRequest {
     /// The password is used for this one read and never stored.
     case file(Data, password: String?)
-    /// Everything one consent covers, between two dates.
-    case accounts(consentID: String, from: Date, to: Date)
 }
 
 struct ProvidedDocument: Equatable {
@@ -41,7 +33,7 @@ enum ProviderError: Error, Equatable {
 /// Files the user picks or shares into the app.
 struct ManualImportProvider: FinancialDataProvider {
     static let id = "manual-import"
-    var descriptor = ProviderDescriptor(id: Self.id, name: "Statement files", kind: .manualImport, status: .ready, isAuthoritative: false,
+    var descriptor = ProviderDescriptor(id: Self.id, name: "Statement files", kind: .manualImport,
                                         detail: "PDF and CSV statements you choose. Read on this device; the file and its password aren't kept.")
 
     func fetch(_ request: ProviderRequest) async throws -> [ProvidedDocument] {
@@ -58,17 +50,6 @@ struct ManualImportProvider: FinancialDataProvider {
             parsed = d
         }
         if parsed.lineCount == 0 { throw ProviderError.unrecognised(layout: layout) }
-        return [ProvidedDocument(document: parsed, source: .init(providerID: descriptor.id, contentSHA256: Hashing.sha256Hex(data), origin: descriptor.origin))]
+        return [ProvidedDocument(document: parsed, source: .init(providerID: descriptor.id, contentSHA256: Hashing.sha256Hex(data)))]
     }
-}
-
-/// Sources MonLume is designed for but not connected to. Listed so the app can say so plainly; none of them can fetch anything.
-/// See docs/DATA-SOURCES.md for what each one needs.
-enum PlannedProviders {
-    static let all: [ProviderDescriptor] = [
-        ProviderDescriptor(id: "account-aggregator", name: "Bank accounts (Account Aggregator)", kind: .accountAggregator, status: .notConnected(needs: "An agreement with a regulated financial information user"),
-                           isAuthoritative: true, detail: "Would fetch balances and transactions with your consent."),
-        ProviderDescriptor(id: "bill-fetch", name: "Credit card bills", kind: .billFetch, status: .notConnected(needs: "An agreement with a licensed bill payment provider"),
-                           isAuthoritative: true, detail: "Would fetch the amount due and due date."),
-    ]
 }
