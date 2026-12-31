@@ -5,7 +5,7 @@ import Foundation
 /// Rules (see docs/sync-integration-matrix.md):
 ///  - iOS-owned fields are written from the domain; fields iOS doesn't model (status, linkedEntryId, installments, flows,
 ///    limit groups, issuer, ...) are carried over from the last server copy so an edit never erases them.
-///  - Records iOS has no domain model for (extra bank accounts, balance history, non-card loans, corrections) are kept
+///  - Records iOS has no domain model for (non-card loans, corrections, other currencies, older card positions) are kept
 ///    verbatim in `SyncMetadata.remoteOnly` and never changed or deleted by this app.
 ///  - Money is exact Int64 minor units. Dates are IST calendar dates (time of day is not part of the wire format).
 ///  - Ids must satisfy the backend's opaque-id rule; a record that can't be expressed is reported, never altered.
@@ -86,6 +86,21 @@ enum RecordMapper {
                 if p.balanceMinor != bal.balanceMinor { bal.asOf = ts(now) }
             }
             add(.balanceSnapshot, cashBalanceID, .balanceSnapshot(bal))
+        }
+
+        for a in data.bankAccounts where ok(a.id) {
+            var acct = BankAccountData(institutionName: a.institution, displayName: a.name, lastFour: a.lastFour, currency: "INR", accountType: a.type)
+            if case .bankAccount(let p)? = prior[key(.bankAccount, a.id)] { acct.currency = p.currency; if p.accountType == nil, a.type == "savings" { acct.accountType = nil } }
+            add(.bankAccount, a.id, .bankAccount(acct))
+        }
+        for b in data.balances where ok(b.id) {
+            var bal = BalanceSnapshotData(accountId: b.accountID, balanceMinor: ms(b.amount), currency: "INR", balanceType: b.isAvailable ? "available" : "ledger",
+                                          asOf: ts(b.asOf), provenance: b.provenance, sourceRef: b.sourceID.isEmpty ? nil : b.sourceID)
+            if case .balanceSnapshot(let p)? = prior[key(.balanceSnapshot, b.id)] {
+                bal.currency = p.currency
+                if APITimestamp.milliseconds(p.asOf.date) == APITimestamp.milliseconds(b.asOf) { bal.asOf = p.asOf }
+            }
+            add(.balanceSnapshot, b.id, .balanceSnapshot(bal))
         }
 
         for c in data.cards where ok(c.id) {
@@ -208,10 +223,11 @@ enum RecordMapper {
         func date(_ a: APIDate) -> Date { a.date }
         var cards: [CardAccount] = [], entries: [LedgerEntry] = [], sources: [SourceDocument] = [], statements: [Statement] = []
         var emis: [EMIPlan] = [], holdings: [Holding] = [], goals: [Goal] = [], snaps: [NetWorthSnapshot] = []
-        var cashRecord: BalanceSnapshotData?
+        var cashRecord: BalanceSnapshotData?, accounts: [BankAccount] = [], balances: [AccountBalance] = []
         let positions = latestCardSnapshots(records), valuations = latestValuations(records)
         func foreignCard(_ id: String) -> Bool { if case .creditCard(let c)? = records[key(.creditCard, id)] { return !isINR(c.currency) }; return false }
         func modelledCard(_ id: String) -> Bool { records[key(.creditCard, id)] != nil && !foreignCard(id) }
+        func modelledAccount(_ id: String) -> Bool { if id != cashAccountID, case .bankAccount(let a)? = records[key(.bankAccount, id)] { return isINR(a.currency) }; return false }
         func modelledHolding(_ id: String) -> Bool { if case .investmentHolding(let h)? = records[key(.investmentHolding, id)] { return isINR(h.currency) }; return false }
 
         for (k, rec) in records {
@@ -234,8 +250,15 @@ enum RecordMapper {
             case .valuationSnapshot(let v):
                 if valuations[v.holdingId]?.id != id || !modelledHolding(v.holdingId) { remoteOnly.append(k) }
             case .balanceSnapshot(let b):
-                if id == cashBalanceID, isINR(b.currency) { cashRecord = b } else { remoteOnly.append(k) }
-            case .bankAccount: if id != cashAccountID { remoteOnly.append(k) }
+                if id == cashBalanceID, isINR(b.currency) { cashRecord = b }
+                else if isINR(b.currency), modelledAccount(b.accountId) {
+                    let known = data.balances.first { $0.id == id }
+                    balances.append(AccountBalance(id: id, accountID: b.accountId, asOf: b.asOf.date, amount: b.balanceMinor.money, provenance: b.provenance, sourceID: b.sourceRef ?? "",
+                                                   isAvailable: b.balanceType == "available", adjustment: known?.amount == b.balanceMinor.money ? known?.adjustment : nil))
+                } else { remoteOnly.append(k) }
+            case .bankAccount(let a):
+                if modelledAccount(id) { accounts.append(BankAccount(id: id, institution: a.institutionName, name: a.displayName, lastFour: a.lastFour, type: a.accountType ?? "savings")) }
+                else if id != cashAccountID { remoteOnly.append(k) }
             case .cardTransaction(let t):
                 guard isINR(t.currency), !foreignCard(t.cardId) else { remoteOnly.append(k); break }
                 entries.append(LedgerEntry(id: id, cardID: t.cardId, date: date(t.date), title: t.title, amount: t.amountMinor.money, kind: t.kind,
@@ -282,6 +305,9 @@ enum RecordMapper {
         data.sources = ordered(sources, like: data.sources); data.statements = ordered(statements, like: data.statements)
         data.emiPlans = ordered(emis, like: data.emiPlans); data.holdings = ordered(holdings, like: data.holdings)
         data.goals = ordered(goals, like: data.goals); data.snapshots = ordered(snaps, like: data.snapshots)
+        data.bankAccounts = ordered(accounts, like: data.bankAccounts); data.balances = ordered(balances, like: data.balances)
+        // Bank transactions never leave the device that imported them; they go when their account does.
+        data.bankTransactions.removeAll { t in !accounts.contains { $0.id == t.accountID } }
         return remoteOnly.sorted()
     }
 
@@ -360,7 +386,15 @@ extension FinanceData {
         case .netWorthSnapshot:
             guard let i = snapshots.firstIndex(where: { $0.id == old }) else { return false }
             snapshots[i].id = new
-        case .bankAccount, .balanceSnapshot, .cardSnapshot, .valuationSnapshot, .correction, .planAssumptions: return false
+        case .bankAccount:
+            guard let i = bankAccounts.firstIndex(where: { $0.id == old }) else { return false }
+            bankAccounts[i].id = new
+            for j in balances.indices where balances[j].accountID == old { balances[j].accountID = new }
+            for j in bankTransactions.indices where bankTransactions[j].accountID == old { bankTransactions[j].accountID = new }
+        case .balanceSnapshot:
+            guard let i = balances.firstIndex(where: { $0.id == old }) else { return false }
+            balances[i].id = new
+        case .cardSnapshot, .valuationSnapshot, .correction, .planAssumptions: return false
         }
         return true
     }

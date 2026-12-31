@@ -107,8 +107,11 @@ final class AppStore {
     // MARK: Mutations (each one persists; views re-derive everything from `data`)
 
     @discardableResult
-    func recordPayment(_ amount: Money, cardID: String, date: Date = Date()) -> Bool {
-        guard Calculators.applyPayment(amount, toCard: cardID, in: &data) else { return false }
+    func recordPayment(_ amount: Money, cardID: String, from accountID: String? = nil, date: Date = Date()) -> Bool {
+        let oldCash = data.cash
+        guard Calculators.applyPayment(amount, toCard: cardID, from: accountID, date: date, in: &data) else { return false }
+        if let c = card(cardID) { stamp(BalanceOrigin.key(card: cardID), .calculated, c.remainingBilled, asOf: date) }
+        if data.cash != oldCash { stamp(BalanceOrigin.cashKey, .calculated, data.cash, asOf: date) }
         data.entries.insert(LedgerEntry(id: UUID().uuidString, cardID: cardID, date: date, title: "Payment recorded by you",
                                         amount: amount, kind: .payment, category: "Transfer", sourceID: "manual",
                                         provenance: .manual), at: 0)
@@ -118,11 +121,13 @@ final class AppStore {
     func updateCard(_ card: CardAccount) {
         guard let i = data.cards.firstIndex(where: { $0.id == card.id }) else { return }
         var c = card; if c.provenance == .demo { c.provenance = .manual }
-        data.cards[i] = c; save()
+        data.cards[i] = c; stamp(BalanceOrigin.key(card: c.id), .manual, c.remainingBilled); save()
     }
 
     func addCard(name: String, limit: Money?, billed: Money) {
-        data.cards.append(CardAccount(id: UUID().uuidString, name: name, limit: limit, remainingBilled: billed,
+        let id = UUID().uuidString
+        stamp(BalanceOrigin.key(card: id), .manual, billed)
+        data.cards.append(CardAccount(id: id, name: name, limit: limit, remainingBilled: billed,
                                       postedUnbilled: .zero, futureEMIPrincipal: .zero, pending: .zero,
                                       dueDate: nil, provenance: .manual))
         save()
@@ -152,13 +157,13 @@ final class AppStore {
         let p = Calculators.portfolio(data.holdings)
         let cal = Calendar.current
         data.snapshots.removeAll { cal.isDate($0.date, inSameDayAs: date) }
-        data.snapshots.append(NetWorthSnapshot(id: UUID().uuidString, date: date, cash: data.cash, portfolio: p.value,
+        data.snapshots.append(NetWorthSnapshot(id: UUID().uuidString, date: date, cash: data.totalCash, portfolio: p.value,
                                                portfolioCost: p.cost, cardExposure: exposure, provenance: .manual))
         if !isDemo { data.asOf = date }     // demo keeps its fixed as-of date
         save()
     }
 
-    func updateCash(_ cash: Money) { data.cash = cash; save() }
+    func updateCash(_ cash: Money) { data.cash = cash; stamp(BalanceOrigin.cashKey, .manual, cash); save() }
     func updatePlan(_ plan: PlanAssumptions) { data.plan = plan; save() }
     func updateGoal(_ goal: Goal) {
         if let i = data.goals.firstIndex(where: { $0.id == goal.id }) { data.goals[i] = goal } else { data.goals.append(goal) }
@@ -169,6 +174,45 @@ final class AppStore {
         data.entries[i].category = category; data.entries[i].provenance = .manual; save()
     }
     func setPrefs(_ p: Preferences) { prefs = p; save() }
+
+    // MARK: Imports
+
+    /// Imported data is real, so it is only accepted into an encrypted store that isn't showing the demo.
+    var canImport: Bool { encryptsAtRest && !isDemo && storeFailure == nil }
+
+    /// Runs one change to the data and keeps it only if it could be saved: a failed import leaves nothing behind, on screen or on disk.
+    func commit<T>(_ change: (inout FinanceData) throws -> T) throws -> T {
+        guard canImport else { throw ImportStoreError.needsVault }
+        let before = data, beforeSync = sync
+        var next = data
+        let result = try change(&next)
+        data = next
+        guard save() else { data = before; sync = beforeSync; throw ImportStoreError.notSaved }
+        return result
+    }
+    func undoImport(_ id: String) throws { _ = try commit { ImportPlanner.undo(id, in: &$0) } }
+
+    private func stamp(_ key: String, _ kind: BalanceOrigin.Kind, _ amount: Money, asOf: Date = Date()) {
+        data.origins[key] = BalanceOrigin(kind: kind, amount: amount, asOf: asOf, updatedAt: Date(), sourceID: nil)
+    }
+    /// Where a card's billed balance came from. Falls back to the record's own provenance when nothing newer is known, for example after another
+    /// device changed it.
+    func origin(card c: CardAccount) -> BalanceOrigin {
+        if let o = data.origins[BalanceOrigin.key(card: c.id)], o.amount == c.remainingBilled { return o }
+        return BalanceOrigin(kind: sync?.enabled == true && c.provenance != .demo ? .synced : Self.kind(c.provenance), amount: c.remainingBilled)
+    }
+    var cashOrigin: BalanceOrigin {
+        if let o = data.origins[BalanceOrigin.cashKey], o.amount == data.cash { return o }
+        return BalanceOrigin(kind: isDemo ? .demo : sync?.enabled == true ? .synced : .manual, amount: data.cash)
+    }
+    func origin(balance b: AccountBalance) -> BalanceOrigin {
+        let record = data.imports.first { $0.id == b.sourceID }
+        return BalanceOrigin(kind: b.adjustment != nil || b.provenance == .estimated ? .calculated : record != nil ? .imported : sync?.enabled == true ? .synced : Self.kind(b.provenance),
+                             amount: b.amount, asOf: b.asOf, updatedAt: record?.importedAt, sourceID: b.sourceID)
+    }
+    private static func kind(_ p: Provenance) -> BalanceOrigin.Kind {
+        switch p { case .demo: .demo; case .verified: .imported; case .manual: .manual; case .estimated: .calculated; case .unknown: .unknown }
+    }
 
     // MARK: Display (single choke point for the hide-balances preference)
 
@@ -191,8 +235,18 @@ final class AppStore {
     var exposure: Money { Calculators.totalExposure(data.cards) }
     var netWorth: Calculators.NetWorth { Calculators.netWorth(data) }
     var portfolio: Calculators.PortfolioSummary { Calculators.portfolio(data.holdings) }
-    var funding: Calculators.Funding { Calculators.funding(cash: data.cash, exposure: exposure, plan: data.plan) }
-    var isEmpty: Bool { data.cards.isEmpty && data.holdings.isEmpty && data.cash == .zero }
+    var funding: Calculators.Funding { Calculators.funding(cash: data.totalCash, exposure: exposure, plan: data.plan) }
+    var isEmpty: Bool { data.cards.isEmpty && data.holdings.isEmpty && data.bankAccounts.isEmpty && data.cash == .zero }
     func card(_ id: String) -> CardAccount? { data.cards.first { $0.id == id } }
     func source(_ id: String) -> SourceDocument? { data.sources.first { $0.id == id } }
+}
+
+enum ImportStoreError: Error, Equatable {
+    case needsVault, notSaved
+    var userMessage: String {
+        switch self {
+        case .needsVault: "Set up the encrypted vault first. Statements are only stored encrypted."
+        case .notSaved: "The import couldn't be saved, so nothing was changed. Try again."
+        }
+    }
 }

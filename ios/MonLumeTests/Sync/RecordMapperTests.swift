@@ -24,7 +24,7 @@ final class RecordMapperTests: XCTestCase {
         XCTAssertEqual(back.unsyncable, [])
         for (k, rec) in server where !remote.contains(k) { XCTAssertEqual(back.records[k], rec, k) }
         XCTAssertEqual(Set(back.records.keys).union(remote), Set(server.keys))
-        XCTAssertEqual(remote, ["bankAccount/acct-everyday", "balanceSnapshot/bal-everyday-20261230", "correction/corr-aurora-1", "loan/loan-home"])
+        XCTAssertEqual(remote, ["correction/corr-aurora-1", "loan/loan-home"])
     }
 
     func testDomainRecordsSurviveATripThroughTheServerFormat() throws {

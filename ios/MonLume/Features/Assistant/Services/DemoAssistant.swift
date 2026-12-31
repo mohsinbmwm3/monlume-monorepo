@@ -47,8 +47,8 @@ struct DemoAssistant: AssistantProvider {
         }
         if q.contains("march") || q.contains("debt") || q.contains("clear") || q.contains("bonus") {
             let f = store.funding
-            let without = Calculators.funding(cash: d.cash, exposure: store.exposure, plan: d.plan, includeBonus: false)
-            let with = Calculators.funding(cash: d.cash, exposure: store.exposure, plan: d.plan, includeBonus: true)
+            let without = Calculators.funding(cash: d.totalCash, exposure: store.exposure, plan: d.plan, includeBonus: false)
+            let with = Calculators.funding(cash: d.totalCash, exposure: store.exposure, plan: d.plan, includeBonus: true)
             func line(_ x: Calculators.Funding) -> String {
                 x.isShortfall ? "a shortfall of \(store.display(-x.difference))" : "a surplus of \(store.display(x.difference))"
             }

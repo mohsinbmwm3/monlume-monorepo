@@ -21,8 +21,8 @@ struct PlanView: View {
     private var roadmapCard: some View {
         let d = store.data
         let exposure = store.exposure
-        let with = Calculators.funding(cash: d.cash, exposure: exposure, plan: d.plan, includeBonus: true)
-        let without = Calculators.funding(cash: d.cash, exposure: exposure, plan: d.plan, includeBonus: false)
+        let with = Calculators.funding(cash: d.totalCash, exposure: exposure, plan: d.plan, includeBonus: true)
+        let without = Calculators.funding(cash: d.totalCash, exposure: exposure, plan: d.plan, includeBonus: false)
         let current = d.plan.includeBonus ? with : without
         let coverage = exposure.paise > 0 ? max(0, min(Double(current.projectedFunds.paise) / Double(exposure.paise), 1)) : 1
         return NavigationLink { RoadmapView() } label: {
@@ -198,8 +198,8 @@ struct RoadmapView: View {
     var body: some View {
         let p = live
         let exposure = store.exposure
-        let with = Calculators.funding(cash: store.data.cash, exposure: exposure, plan: p, includeBonus: true)
-        let without = Calculators.funding(cash: store.data.cash, exposure: exposure, plan: p, includeBonus: false)
+        let with = Calculators.funding(cash: store.data.totalCash, exposure: exposure, plan: p, includeBonus: true)
+        let without = Calculators.funding(cash: store.data.totalCash, exposure: exposure, plan: p, includeBonus: false)
         let current = p.includeBonus ? with : without
         return Form {
             Section {
@@ -225,7 +225,7 @@ struct RoadmapView: View {
                 MoneyField(title: "One-time net bonus", rupees: $bonus)
                 Toggle("Include bonus", isOn: $plan.includeBonus)
                 Stepper("Months: \(plan.months)", value: $plan.months, in: 1...24)
-                LabeledContent("Cash today") { MoneyText(money: store.data.cash) }
+                LabeledContent("Cash today") { MoneyText(money: store.data.totalCash) }
             }
         }
         .scrollContentBackground(.hidden).background(Theme.canvas)
@@ -378,7 +378,7 @@ struct PurchaseSimulatorView: View {
                         else { MetricRow(title: "Cash needed today", money: o.upfront, detail: "Reduces cash by this amount") }
                     }
                 }
-                Text("Cash today: \(store.prefs.hideBalances ? "hidden" : MoneyFormat.fullString(store.data.cash)). MonLume never borrows or buys for you.")
+                Text("Cash today: \(store.prefs.hideBalances ? "hidden" : MoneyFormat.fullString(store.data.totalCash)). MonLume never borrows or buys for you.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             Section("Inputs") {

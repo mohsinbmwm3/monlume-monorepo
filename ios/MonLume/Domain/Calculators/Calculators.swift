@@ -186,15 +186,17 @@ enum Calculators {
     }
 
     static func netWorth(_ d: FinanceData) -> NetWorth {
-        NetWorth(cash: d.cash, portfolio: portfolio(d.holdings).value, cardExposure: totalExposure(d.cards))
+        NetWorth(cash: d.totalCash, portfolio: portfolio(d.holdings).value, cardExposure: totalExposure(d.cards))
     }
 
     // MARK: Payments (transfer, not spending)
 
-    /// Applies a card payment once: reduces billed balance (then posted unbilled) and cash. Returns false if invalid.
+    /// Applies a card payment once: reduces billed balance (then posted unbilled) and cash, or the bank account it was paid from. An
+    /// imported balance isn't edited: the account gets a new, calculated balance. Returns false if invalid.
     @discardableResult
-    static func applyPayment(_ amount: Money, toCard cardID: String, in d: inout FinanceData) -> Bool {
-        guard amount.paise > 0, amount <= d.cash,
+    static func applyPayment(_ amount: Money, toCard cardID: String, from accountID: String? = nil, date: Date = Date(), in d: inout FinanceData) -> Bool {
+        let balance = accountID.map { d.latestBalance($0) }
+        guard amount.paise > 0, amount <= (balance.map { $0?.amount ?? .zero } ?? d.cash),
               let i = d.cards.firstIndex(where: { $0.id == cardID }) else { return false }
         var remaining = amount
         let fromBilled = min(remaining, d.cards[i].remainingBilled)
@@ -208,7 +210,10 @@ enum Calculators {
             d.cards[i].postedUnbilled += fromPosted
             return false
         }
-        d.cash -= amount
+        if let accountID, let b = balance ?? nil {
+            d.balances.append(AccountBalance(id: "bal-" + UUID().uuidString, accountID: accountID, asOf: max(date, b.asOf.addingTimeInterval(1)), amount: b.amount - amount,
+                                             provenance: .estimated, sourceID: "manual", adjustment: -amount))
+        } else { d.cash -= amount }
         return true
     }
 }

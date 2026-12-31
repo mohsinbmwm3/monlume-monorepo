@@ -26,7 +26,7 @@ extension Calculators {
                                portfolioCost: $0.portfolioCost, cardExposure: $0.cardExposure, isLive: false) }
         guard !stored.isEmpty else { return [] }
         let p = portfolio(d.holdings)
-        let live = SeriesPoint(id: "live", date: d.asOf, cash: d.cash, portfolio: p.value, portfolioCost: p.cost,
+        let live = SeriesPoint(id: "live", date: d.asOf, cash: d.totalCash, portfolio: p.value, portfolioCost: p.cost,
                                cardExposure: totalExposure(d.cards), isLive: true)
         return stored + [live]
     }

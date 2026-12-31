@@ -128,7 +128,7 @@ struct NetWorthSnapshot: Identifiable, Hashable, Codable {
     var netWorth: Money { cash + portfolio - cardExposure }
 }
 
-struct FinanceData: Codable {
+struct FinanceData: Equatable, Codable {
     var asOf: Date
     var cash: Money
     var cards: [CardAccount]
@@ -140,9 +140,16 @@ struct FinanceData: Codable {
     var plan: PlanAssumptions
     var snapshots: [NetWorthSnapshot] = []
     var statements: [Statement] = []
+    var bankAccounts: [BankAccount] = []
+    var balances: [AccountBalance] = []
+    var bankTransactions: [BankTransaction] = []      // this device only
+    var imports: [ImportRecord] = []                  // this device only
+    /// Where the current card and cash figures came from, by `BalanceOrigin` key. This device only.
+    var origins: [String: BalanceOrigin] = [:]
 
     enum CodingKeys: String, CodingKey {
         case asOf, cash, cards, entries, sources, emiPlans, holdings, goals, plan, snapshots, statements
+        case bankAccounts, balances, bankTransactions, imports, origins
     }
 
     static let empty = FinanceData(
@@ -166,6 +173,11 @@ extension FinanceData {
         plan = try c.decode(PlanAssumptions.self, forKey: .plan)
         snapshots = try c.decodeIfPresent([NetWorthSnapshot].self, forKey: .snapshots) ?? []
         statements = try c.decodeIfPresent([Statement].self, forKey: .statements) ?? []
+        bankAccounts = try c.decodeIfPresent([BankAccount].self, forKey: .bankAccounts) ?? []
+        balances = try c.decodeIfPresent([AccountBalance].self, forKey: .balances) ?? []
+        bankTransactions = try c.decodeIfPresent([BankTransaction].self, forKey: .bankTransactions) ?? []
+        imports = try c.decodeIfPresent([ImportRecord].self, forKey: .imports) ?? []
+        origins = try c.decodeIfPresent([String: BalanceOrigin].self, forKey: .origins) ?? [:]
     }
 }
 
