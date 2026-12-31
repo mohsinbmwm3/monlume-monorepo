@@ -190,6 +190,14 @@ final class AppStore {
         guard save() else { data = before; sync = beforeSync; throw ImportStoreError.notSaved }
         return result
     }
+    /// Replaces everything with a backup, or changes nothing. Sync is unlinked, as for any whole replacement: what the backup doesn't have
+    /// must not reach the cloud as deletions.
+    func restore(_ a: BackupArchive) throws {
+        guard canImport else { throw ImportStoreError.needsVault }
+        let before = (data, prefs, sync)
+        data = a.data; prefs = a.prefs; sync = nil
+        guard save() else { (data, prefs, sync) = before; throw ImportStoreError.notSaved }
+    }
     func undoImport(_ id: String) throws { _ = try commit { ImportPlanner.undo(id, in: &$0) } }
 
     private func stamp(_ key: String, _ kind: BalanceOrigin.Kind, _ amount: Money, asOf: Date = Date()) {

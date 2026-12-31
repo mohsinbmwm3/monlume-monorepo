@@ -45,7 +45,7 @@ struct SettingsView: View {
                     Button("Reset demo data", role: .destructive) { confirmReset = true }
                     Button("Delete all data", role: .destructive) { confirmDelete = true }
                 }
-                Section("Statements and accounts") { NavigationLink("Data sources") { DataSourcesView() } }
+                Section("Statements and accounts") { NavigationLink("Data sources") { DataSourcesView() }; NavigationLink("Backup") { BackupView() } }
                 Section("Cloud sync") { CloudSyncSection(exportURL: $cloudExportURL) }
                 Section("Security") {
                     LabeledContent("Encrypted vault", value: vaultStatus)
