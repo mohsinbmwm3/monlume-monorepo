@@ -4,14 +4,14 @@ See your money clearly. Personal financial intelligence, built as one product wi
 
 | Directory | What it is | Status |
 |---|---|---|
-| `ios/` | Native SwiftUI app (iOS and iPadOS 17+) | Source complete; first build and test run pending |
-| `backend/` | TypeScript serverless backend and AWS SAM template | Local and DynamoDB Local verified; not deployed |
+| `ios/` | Native SwiftUI app (iOS and iPadOS 17+) | Builds and passes its tests in the simulator; not yet run on an iPhone |
+| `backend/` | TypeScript serverless backend and AWS SAM template | Development stack deployed (docs/AWS_DEPLOYMENT_STATUS.md); signed-in use not yet verified |
 | `android/` | Future Kotlin and Jetpack Compose app | Reserved |
 | `contracts/` | API contract and shared golden fixtures | Canonical source for both clients and the backend |
 | `docs/` | Product, architecture and engineering docs | |
 | `scripts/` | Shared verification scripts | |
 
-All data in the repository is fictional. Real financial data must never be committed. No part of this repository is deployed to AWS.
+All data in the repository is fictional. Real financial data must never be committed. Only a development stack is deployed, and it must hold fictional data only.
 
 ## Quick start
 

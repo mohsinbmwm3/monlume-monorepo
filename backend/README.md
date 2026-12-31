@@ -2,7 +2,7 @@
 
 Secure serverless backend foundation for MonLume (iOS now; Android and web later). TypeScript, Node.js 24 runtime target, AWS Lambda + HTTP API + Cognito + DynamoDB, defined with AWS SAM and an OpenAPI 3.1 contract.
 
-**Status: local-first, opt-in sync foundation. Nothing is deployed. No AWS resources exist. Fictional data only.** This scaffold is not production-secure or legally compliant; see `docs/SECURITY.md` and `docs/THREAT_MODEL.md`.
+**Status: local-first, opt-in sync foundation. A development stack is deployed (`../docs/AWS_DEPLOYMENT_STATUS.md`). Fictional data only.** This scaffold is not production-secure or legally compliant; see `docs/SECURITY.md` and `docs/THREAT_MODEL.md`.
 
 ## Quick start
 
@@ -24,7 +24,7 @@ Local server: send `x-local-identity: alice` (seeded with fictional data) or `bo
 
 - `docs/openapi.yaml`: the API contract (source of truth for clients). `docs/examples/*.json`: real outputs of the code.
 - `src/api`: router, HTTP helpers, errors. `src/auth`: token-context checks. `src/sync`: schemas, mutation engine, pull. `src/domain`: pure money, card, charge, wealth, overview logic. `src/repositories`: interface, in-memory fake, DynamoDB implementation. `src/local`: local-only server and synthetic identities (never bundled).
-- `template.yaml`: proposed SAM stack (not deployed). `docs/*.md`: architecture, authentication, authorization matrix, sync, privacy and encryption, security review, financial review, iOS contract alignment, deployment readiness, retention, deployment.
+- `template.yaml`: SAM stack (deployed as `monlume-dev`). `docs/*.md`: architecture, authentication, authorization matrix, sync, privacy and encryption, security review, financial review, iOS contract alignment, deployment readiness, retention, deployment.
 
 ## Node version
 

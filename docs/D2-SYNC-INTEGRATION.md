@@ -28,15 +28,15 @@ Status: compiled with Xcode 26, tested in the simulator and exercised end to end
 - Amounts above 10^14 minor units aren't synced; they are listed as unsyncable.
 - Cash and plan are single records. If deleted in the cloud they can't be recreated there and stay unsyncable.
 - List order isn't synced. Conflicts are resolved by choosing a side; there is no field-level merge.
-- Switching from download-only to upload can overwrite newer cloud edits with this device's values.
+- After switching from download-only to upload, every record that differs from the cloud becomes a conflict to settle.
 
 ## Security limitations
 
 - Synced data is readable by the server. It isn't end-to-end encrypted.
 - Vault file headers expose each record's kind and ID (authenticated, not encrypted). Amounts and names are encrypted.
 - The plaintext `monlume-state.json` from before the vault was set up is kept after migration.
-- Export files are plaintext in the temporary directory until discarded or Settings closes.
-- OAuth (PKCE, refresh, step-up) has only been tested with adapters, never against Cognito.
+- Export files are plaintext in the temporary directory until discarded, Settings closes or the app next launches.
+- OAuth: the real Cognito page opens from the app. A completed sign-in, refresh and step-up have only been tested with adapters (see PERSONAL_BETA_READINESS.md).
 - Keychain and biometrics were exercised in the simulator only.
 - Keychain keys survive deleting the app. Setting up again after a reinstall reuses the old key.
 
