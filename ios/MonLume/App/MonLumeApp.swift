@@ -10,13 +10,15 @@ struct MonLumeApp: App {
             AppRoot()
                 .environment(container.store)
                 .environment(container.session)
+                .environment(container.importer)
                 .environment(\.syncService, container.sync)
                 .tint(Theme.accent)
                 .preferredColorScheme(scheme)
                 .overlay { if container.session.shielded { PrivacyShield() } }
                 .task { await container.session.start() }
-                .onChange(of: scenePhase, initial: true) { _, new in Task { await container.session.scenePhaseChanged(new) }; if new != .active { container.sync?.cancel() } }
-                .onChange(of: container.session.phase) { _, new in if new == .unlocked { container.sync?.syncNow() } }
+                .onChange(of: scenePhase, initial: true) { _, new in Task { await container.session.scenePhaseChanged(new) }; if new != .active { container.sync?.cancel() }; if new == .background { container.importer.discard() } }
+                .onOpenURL { url in Task { await container.importer.receive(url, unlocked: container.session.phase == .unlocked) } }
+                .onChange(of: container.session.phase) { _, new in if new == .unlocked { container.sync?.syncNow(); Task { await container.importer.resumePending() } } }
         }
     }
 
@@ -50,6 +52,7 @@ struct AppRoot: View {
 
 struct MainTabs: View {
     @State private var router = AppRouter()
+    @Environment(StatementImporter.self) private var importer
 
     var body: some View {
         TabView(selection: $router.tab) {
@@ -66,6 +69,7 @@ struct MainTabs: View {
         }
         .environment(router)
         .modifier(AdaptiveTabs())
+        .sheet(isPresented: Binding { importer.isPresented && !importer.insideSettings } set: { if !$0 { importer.isPresented = false } }) { ImportSheet() }
     }
 }
 

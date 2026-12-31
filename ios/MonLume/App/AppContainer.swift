@@ -7,8 +7,9 @@ final class AppContainer {
     let session: SessionCoordinator
     /// nil unless an approved backend is configured; the app is fully usable without it.
     let sync: SyncService?
+    let importer: StatementImporter
 
-    init(store: AppStore, session: SessionCoordinator, sync: SyncService? = nil) { self.store = store; self.session = session; self.sync = sync }
+    init(store: AppStore, session: SessionCoordinator, sync: SyncService? = nil) { self.store = store; self.session = session; self.sync = sync; importer = StatementImporter(store: store) }
 
     static func live() -> AppContainer {
         let plain = FileRepository()

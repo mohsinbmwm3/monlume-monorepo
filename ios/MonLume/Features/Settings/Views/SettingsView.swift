@@ -45,6 +45,7 @@ struct SettingsView: View {
                     Button("Reset demo data", role: .destructive) { confirmReset = true }
                     Button("Delete all data", role: .destructive) { confirmDelete = true }
                 }
+                Section("Statements and accounts") { NavigationLink("Data sources") { DataSourcesView() } }
                 Section("Cloud sync") { CloudSyncSection(exportURL: $cloudExportURL) }
                 Section("Security") {
                     LabeledContent("Encrypted vault", value: vaultStatus)
@@ -69,7 +70,7 @@ struct SettingsView: View {
                 }
                 #endif
                 Section("Planned") {
-                    Text("PDF statement import, CSV import and reminders are not built yet.")
+                    Text("Reminders and automatic bank or email connections are not built yet.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }

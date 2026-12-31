@@ -29,8 +29,10 @@ targets:
       configs:
         Debug:
           # Debug only: plain HTTP to loopback for the local mock backend, plus the AWS dev environment keys.
-          # Release has no such file: no ATS exceptions and no development backend.
+          # Release-Info.plist has neither: no ATS exceptions and no development backend.
           INFOPLIST_FILE: Config/Debug-Info.plist
+        Release:
+          INFOPLIST_FILE: Config/Release-Info.plist
     configFiles:
       Debug: Config/Dev.xcconfig
   MonLumeTests:

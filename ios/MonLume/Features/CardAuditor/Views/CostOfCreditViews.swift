@@ -42,9 +42,11 @@ struct AuditorView: View {
         ContentUnavailableView {
             Label("No statements yet", systemImage: "doc.text.magnifyingglass")
         } description: {
-            Text("Cost of credit is built from card statements. Statement import isn't available in this version; the demo data includes sample statements.")
+            Text("Cost of credit is built from card statements. Import one as a PDF or CSV.")
         } actions: {
-            if !store.isDemo { Button("Load demo data") { store.startDemo() }.buttonStyle(.borderedProminent) }
+            // Demo data replaces everything, so it is only offered when there is nothing to lose.
+            if store.canImport { ImportStatementButton().buttonStyle(.borderedProminent) }
+            if store.isEmpty && !store.isDemo { Button("Load demo data") { store.startDemo() } }
         }
         .background(Theme.canvas)
     }

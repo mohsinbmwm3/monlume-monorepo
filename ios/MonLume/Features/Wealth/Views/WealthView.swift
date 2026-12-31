@@ -13,7 +13,7 @@ struct WealthView: View {
 
     var body: some View {
         Group {
-            if store.data.holdings.isEmpty && store.data.cash == .zero {
+            if store.data.holdings.isEmpty && store.data.totalCash == .zero && store.data.bankAccounts.isEmpty {
                 ContentUnavailableView {
                     Label("No holdings", systemImage: "chart.pie")
                 } description: { Text("Add a holding or your cash balance to see net worth.") }
@@ -225,8 +225,12 @@ struct WealthView: View {
             FPSectionHeader(title: "Net worth")
             VStack(spacing: 0) {
                 Button { showCash = true } label: {
-                    nwRow("Cash", nw.cash, detail: "Tap to edit", symbol: "banknote")
+                    nwRow(store.data.bankAccounts.isEmpty ? "Cash" : "Cash entered by hand", store.data.cash, detail: "Tap to edit", symbol: "banknote", origin: store.cashOrigin)
                 }.buttonStyle(.plain)
+                ForEach(store.data.bankAccounts) { a in
+                    Divider().overlay(Theme.stroke)
+                    if let b = store.data.latestBalance(a.id) { nwRow("\(a.institution) \(a.name)", b.amount, symbol: "building.columns", origin: store.origin(balance: b)) }
+                }
                 Divider().overlay(Theme.stroke)
                 nwRow("Portfolio", nw.portfolio, symbol: "chart.pie")
                 Divider().overlay(Theme.stroke)
@@ -240,12 +244,13 @@ struct WealthView: View {
         }
     }
 
-    private func nwRow(_ title: String, _ m: Money, detail: String? = nil, symbol: String, bold: Bool = false) -> some View {
+    private func nwRow(_ title: String, _ m: Money, detail: String? = nil, symbol: String, bold: Bool = false, origin: BalanceOrigin? = nil) -> some View {
         HStack(spacing: 12) {
             Image(systemName: symbol).frame(width: 24).foregroundStyle(Theme.accent).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.subheadline.weight(bold ? .bold : .regular))
                 if let detail { Text(detail).font(.caption).foregroundStyle(Theme.secondaryText) }
+                if let origin { OriginLabel(origin: origin) }
             }
             Spacer(minLength: 8)
             MoneyText(money: m).font(.subheadline.weight(.semibold))

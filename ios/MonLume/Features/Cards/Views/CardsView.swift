@@ -14,6 +14,7 @@ struct CardsView: View {
                     Text("Add a card manually to see exposure and utilisation.")
                 } actions: {
                     Button("Add card") { showAdd = true }.buttonStyle(.borderedProminent)
+                    if store.canImport { ImportStatementButton() }
                 }
                 .background(Theme.canvas)
             } else { dashboard }
@@ -33,6 +34,7 @@ struct CardsView: View {
             summary
             auditEntry
             tiles
+            if store.canImport { ImportStatementButton().font(.subheadline.weight(.semibold)).fpCard() }
             NavigationLink { LedgerView() } label: {
                 HStack {
                     Label("Transaction ledger", systemImage: "list.bullet.rectangle").font(.subheadline.weight(.semibold))
@@ -168,7 +170,7 @@ struct CardDetailView: View {
                         detailRow("Pending (not counted)", c.pending, note: "Not posted yet")
                     }
                     .fpCard(padding: 4)
-                    HStack { ProvenanceTag(provenance: c.provenance); Spacer() }
+                    HStack(alignment: .firstTextBaseline) { ProvenanceTag(provenance: c.provenance); OriginLabel(origin: store.origin(card: c)); Spacer() }
                 }
 
                 VStack(alignment: .leading, spacing: 12) {
@@ -244,12 +246,19 @@ struct PaymentSheet: View {
     let card: CardAccount
     @State private var amount: Double?
     @State private var error: String?
+    @State private var account: String?
 
     var body: some View {
         NavigationStack {
             Form {
                 MoneyField(title: "Amount", rupees: $amount)
-                Text("Records a transfer from cash to \(card.name). It reduces billed balance and cash once, and does not count as spending.")
+                if !store.data.bankAccounts.isEmpty {
+                    Picker("Paid from", selection: $account) {
+                        Text("Cash entered by hand").tag(String?.none)
+                        ForEach(store.data.bankAccounts) { Text("\($0.institution) \($0.name)").tag(String?.some($0.id)) }
+                    }
+                }
+                Text("Records a transfer from \(account == nil ? "cash" : "this account") to \(card.name). It reduces both balances once, and does not count as spending.")
                     .font(.footnote).foregroundStyle(.secondary)
                 if let error { Text(error).foregroundStyle(Theme.negative).font(.footnote) }
             }
@@ -259,8 +268,8 @@ struct PaymentSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
                         let m = Money.fromDouble(amount ?? 0)
-                        if store.recordPayment(m, cardID: card.id) { dismiss() }
-                        else { error = "Enter an amount up to your cash and the card's billed plus unbilled balance." }
+                        if store.recordPayment(m, cardID: card.id, from: account) { dismiss() }
+                        else { error = "Enter an amount up to the balance you're paying from and the card's billed plus unbilled balance." }
                     }.disabled((amount ?? 0) <= 0)
                 }
             }
