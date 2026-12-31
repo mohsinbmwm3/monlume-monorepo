@@ -57,11 +57,12 @@ enum Issuer: String, Codable, CaseIterable, Identifiable {
 /// longer applies and isn't shown.
 struct BalanceOrigin: Hashable, Codable {
     enum Kind: String, Codable {
-        case manual, imported, calculated, provider, synced, demo, unknown
+        case manual, imported, message, calculated, provider, synced, demo, unknown
         var label: String {
             switch self {
             case .manual: "Entered by you"
             case .imported: "Imported from a statement"
+            case .message: "From a bank message"
             case .calculated: "Calculated by MonLume"
             case .provider: "From your provider"
             case .synced: "Synced from another device"
@@ -73,6 +74,7 @@ struct BalanceOrigin: Hashable, Codable {
             switch self {
             case .manual: "pencil"
             case .imported: "doc.text"
+            case .message: "message"
             case .calculated: "function"
             case .provider: "building.columns"
             case .synced: "icloud"
@@ -120,6 +122,11 @@ struct ImportRecord: Identifiable, Hashable, Codable {
     var replacedBalances: [AccountBalance] = []
     var previousCash: Money?
     var appliedCash: Money?
+    // Bank messages: what they changed on the card, and what a later statement replaced
+    var billedDelta: Money?
+    var unbilledDelta: Money?
+    var previousDueDate: Date?
+    var replacedTransactions: [BankTransaction]?
 }
 
 extension FinanceData {

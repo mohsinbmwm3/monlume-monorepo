@@ -307,7 +307,7 @@ struct DataSourcesView: View {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(name(r)).font(.subheadline)
-                                Text("\(r.statementDate.map { "Statement \($0.formatted(.dateTime.day().month().year())) · " } ?? "")\(r.entryIDs.count + r.transactionIDs.count) transactions").font(.caption).foregroundStyle(Theme.secondaryText)
+                                Text("\(r.statementDate.map { "\(r.providerID == MessagePlanner.providerID ? "Message" : "Statement") \($0.formatted(.dateTime.day().month().year())) · " } ?? "")\(r.entryIDs.count + r.transactionIDs.count) transactions").font(.caption).foregroundStyle(Theme.secondaryText)
                                 if let m = r.minimumDue { Text("Minimum due \(store.display(m))").font(.caption).foregroundStyle(Theme.secondaryText) }
                                 if !r.issues.isEmpty { Label("Imported with warnings", systemImage: "exclamationmark.triangle").font(.caption) }
                             }
@@ -317,7 +317,7 @@ struct DataSourcesView: View {
                     }
                 }
             }
-            Section { NavigationLink { GmailView() } label: { LabeledContent("Gmail", value: !gmail.isAvailable ? "Not available" : gmail.isConnected ? "Connected" : "Not connected") } }
+            Section { NavigationLink { GmailView() } label: { LabeledContent("Gmail", value: !gmail.isAvailable ? "Not available" : gmail.isConnected ? "Connected" : "Not connected") }; NavigationLink("Bank messages") { MessagesView() } }
             Section {
                 ForEach(PlannedProviders.all) { p in
                     VStack(alignment: .leading, spacing: 2) {

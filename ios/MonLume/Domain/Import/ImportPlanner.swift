@@ -44,6 +44,8 @@ enum ImportPlanner {
         /// Balance after payments the user recorded since the statement date.
         var billedAfter: Money?
         var paymentsSince: Money
+        /// Spending from bank messages after the statement date, less refunds. It isn't on this statement, so it stays unbilled.
+        var unbilledSince: Money
         /// The user typed a balance after this statement was printed. It is only replaced if they say so.
         var typedLater: TypedBalance?
         /// Earlier imports to this card were for a different card number.
@@ -100,23 +102,27 @@ enum ImportPlanner {
         }
         for l in s.lines {
             guard let kind = entryKind(l.category) else { matches[l.id] = .statementOnly; continue }
-            if let e = take(l, kind, { $0.sourceID != "manual" && sameDay($0.date, l.date) && normal($0.title) == normal(l.title) }) { matches[l.id] = .duplicate(e.id) }
+            if let e = take(l, kind, { !MessagePlanner.isProvisional($0.sourceID) && sameDay($0.date, l.date) && normal($0.title) == normal(l.title) }) { matches[l.id] = .duplicate(e.id) }
         }
         for l in s.lines where matches[l.id] == nil {
             let kind = entryKind(l.category)!
-            // Hand-entered: the same kind and amount within three days. Banks post later than people pay.
-            if let e = take(l, kind, { $0.sourceID == "manual" && $0.kind == kind && abs($0.date.timeIntervalSince(l.date)) <= 3.5 * 86_400 }) { matches[l.id] = .confirms(e.id) }
+            // Hand-entered, or from a bank message: the same kind and amount within three days. Banks post later than people pay.
+            if let e = take(l, kind, { MessagePlanner.isProvisional($0.sourceID) && $0.kind == kind && abs($0.date.timeIntervalSince(l.date)) <= 3.5 * 86_400 }) { matches[l.id] = .confirms(e.id) }
             else { matches[l.id] = .new }
         }
 
         let isNewest = s.isComplete && !own.contains { $0.periodEnd > s.statementDate! }
         let confirmed = Set(matches.values.compactMap { if case .confirms(let id) = $0 { id } else { nil } })
         let since = s.statementDate.map { end in
-            data.entries.filter { $0.cardID == cardID && $0.kind == .payment && $0.provenance == .manual && !confirmed.contains($0.id) && day($0.date) > day(end) }.map(\.amount).total()
+            data.entries.filter { $0.cardID == cardID && $0.kind == .payment && ($0.provenance == .manual || $0.sourceID.hasPrefix(MessagePlanner.prefix)) && !confirmed.contains($0.id) && day($0.date) > day(end) }.map(\.amount).total()
         } ?? .zero
+        let unbilled = s.statementDate.map { end in
+            data.entries.filter { $0.cardID == cardID && $0.sourceID.hasPrefix(MessagePlanner.prefix) && !confirmed.contains($0.id) && day($0.date) > day(end) }
+                .reduce(Int64(0)) { $0 + ($1.kind == .purchase ? $1.amount.paise : $1.kind == .refund ? -$1.amount.paise : 0) }
+        } ?? 0
         var issues = issues(s)
         // The same transaction can read differently in a PDF, a CSV and an email. Never merged on a guess, but never added without saying so.
-        let alike = s.lines.filter { l in matches[l.id] == .new && take(l, entryKind(l.category)!, { $0.sourceID != "manual" && sameDay($0.date, l.date) }) != nil }.count
+        let alike = s.lines.filter { l in matches[l.id] == .new && take(l, entryKind(l.category)!, { !MessagePlanner.isProvisional($0.sourceID) && sameDay($0.date, l.date) }) != nil }.count
         if alike > 0 { issues.append("\(alike) new transaction\(alike == 1 ? " has" : "s have") the same date and amount as one already recorded, but a different description. Check that \(alike == 1 ? "it isn't" : "they aren't") a duplicate.") }
         let earlier = Set(data.imports.filter { cardID != nil && $0.cardID == cardID }.compactMap(\.lastFour) + data.cards.filter { $0.id == cardID }.compactMap(\.lastFour)), wrongCard = s.lastFour.map { !earlier.isEmpty && !earlier.contains($0) } ?? false
         if wrongCard { issues.append("This file is for a card ending \(s.lastFour!), but earlier imports to this card were for one ending \(earlier.sorted().joined(separator: ", ")).") }
@@ -127,7 +133,7 @@ enum ImportPlanner {
                 if o.kind == .manual, let d = o.asOf ?? o.updatedAt, day(d) > day(end) { typed = .init(date: d) }
             } else if c.provenance == .manual { typed = .init(date: nil) }           // typed, but on another device or before dates were kept
         }
-        return CardPlan(statement: s, cardID: cardID, matches: matches, isNewest: isNewest, billedAfter: s.isComplete ? max(.zero, s.totalDue! - since) : nil, paymentsSince: since,
+        return CardPlan(statement: s, cardID: cardID, matches: matches, isNewest: isNewest, billedAfter: s.isComplete ? max(.zero, s.totalDue! - since) : nil, paymentsSince: since, unbilledSince: Money(paise: max(0, unbilled)),
                         typedLater: isNewest ? typed : nil, wrongCard: wrongCard, issues: issues)
     }
 
@@ -216,7 +222,7 @@ enum ImportPlanner {
         if updateBalance, plan.isNewest, let billed = plan.billedAfter, let i = data.cards.firstIndex(where: { $0.id == cardID }) {
             record.previousCard = data.cards[i]
             data.cards[i].remainingBilled = billed
-            data.cards[i].postedUnbilled = .zero                 // what was unbilled is on this statement now
+            data.cards[i].postedUnbilled = plan.unbilledSince    // everything else that was unbilled is on this statement now
             data.cards[i].dueDate = s.dueDate ?? data.cards[i].dueDate
             data.cards[i].limit = s.creditLimit ?? data.cards[i].limit
             data.cards[i].provenance = s.completedByUser ? .manual : provenance == .verified ? .verified : .unknown
@@ -233,6 +239,7 @@ enum ImportPlanner {
         var statement: ParsedBankStatement
         var accountID: String?
         var duplicates: Set<String>               // parsed line ids
+        var replaces: Set<String>                 // transactions from bank messages that these lines confirm
         var isNewest: Bool
         var wrongAccount: Bool
         var issues: [String]
@@ -249,6 +256,11 @@ enum ImportPlanner {
             if let i = free.firstIndex(where: { $0.amount == l.amount && $0.direction == l.direction && sameDay($0.date, l.date) && normal($0.title) == normal(l.title)
                 && ($0.balanceAfter == nil || l.balanceAfter == nil || $0.balanceAfter == l.balanceAfter) }) { free.remove(at: i); duplicates.insert(l.id) }
         }
+        // The same movement, already known from a message. The statement's own line takes its place.
+        var replaces: Set<String> = []
+        for l in s.lines where !duplicates.contains(l.id) {
+            if let i = free.firstIndex(where: { $0.sourceID.hasPrefix(MessagePlanner.prefix) && $0.amount == l.amount && $0.direction == l.direction && abs($0.date.timeIntervalSince(l.date)) <= 3.5 * 86_400 }) { replaces.insert(free.remove(at: i).id) }
+        }
         var issues: [String] = []
         if s.balanceBreaks > 0 { issues.append("The running balance doesn't follow on \(s.balanceBreaks) row\(s.balanceBreaks == 1 ? "" : "s"). Some transactions may be missing or misread.") }
         if !s.unreadRows.isEmpty { issues.append("\(s.unreadRows.count) row\(s.unreadRows.count == 1 ? "" : "s") couldn't be read (\(s.unreadRows.prefix(3).joined(separator: ", "))).") }
@@ -260,7 +272,7 @@ enum ImportPlanner {
         }
         let known = data.bankAccounts.first { $0.id == accountID }?.lastFour, wrong = known != nil && s.lastFour != nil && known != s.lastFour
         if wrong { issues.append("This file is for an account ending \(s.lastFour!), but you chose the one ending \(known!).") }
-        return BankPlan(statement: s, accountID: accountID, duplicates: duplicates, isNewest: isNewest, wrongAccount: wrong, issues: issues)
+        return BankPlan(statement: s, accountID: accountID, duplicates: duplicates, replaces: replaces, isNewest: isNewest, wrongAccount: wrong, issues: issues)
     }
 
     /// `cashIncludesAccount`: the hand-entered cash figure already counts this account, so it is reduced to avoid counting the money twice.
@@ -283,6 +295,10 @@ enum ImportPlanner {
         let provenance: Provenance = s.balanceBreaks == 0 && s.unreadRows.isEmpty ? .verified : .unknown
         data.sources.append(SourceDocument(id: sourceID, title: "\(s.institution ?? BankStatementParser.bankName(s.issuer) ?? "Bank") account statement",
                                            statementDate: s.closingDate ?? s.lines.map(\.date).max() ?? now, note: "Imported \(now.formatted(.dateTime.day().month().year())). The file itself wasn't kept.", contentSHA256: source.contentSHA256))
+        if !plan.replaces.isEmpty {
+            record.replacedTransactions = data.bankTransactions.filter { plan.replaces.contains($0.id) }
+            data.bankTransactions.removeAll { plan.replaces.contains($0.id) }
+        }
         for l in s.lines where !plan.duplicates.contains(l.id) {
             let t = BankTransaction(id: "txn-" + mint(), accountID: accountID, date: l.date, title: l.title, amount: l.amount, direction: l.direction,
                                     category: l.direction == .credit ? "Income or transfer" : LineClassifier.spending(l.title), balanceAfter: l.balanceAfter, sourceID: sourceID, provenance: provenance)
@@ -324,6 +340,8 @@ enum ImportPlanner {
         data.bankTransactions.removeAll { $0.sourceID == r.id }
         data.balances.removeAll { r.balanceIDs.contains($0.id) }
         data.balances += r.replacedBalances
+        data.bankTransactions += r.replacedTransactions ?? []
+        if r.providerID == MessagePlanner.providerID { MessagePlanner.undoCard(r, in: &data) }
         if let id = r.cardID, let j = data.cards.firstIndex(where: { $0.id == id }) {
             let key = BalanceOrigin.key(card: id)
             if let applied = r.appliedCard, let before = r.previousCard, data.cards[j] == applied { data.cards[j] = before; data.origins[key] = nil }
