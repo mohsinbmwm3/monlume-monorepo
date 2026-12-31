@@ -1,11 +1,11 @@
-# Current state (30 Dec 2026)
+# Current state (31 Dec 2026)
 
-Verified by running code: Python generator and golden fixtures, the AES-GCM known-answer vector (Python `cryptography`), brace-balance scan, `tools/check_boundaries.sh`.
+**Verified in the simulator and by automated tests, with synthetic data:** encrypted vault, unlock and relaunch; Home, Cards, Cost of credit, Wealth, Plan,
+Assistant (demo) and Settings; cloud sync against the local backend (all 14 record types, conflicts, offline recovery, account isolation, wipe, deletion,
+export); OAuth with PKCE against mocks; PDF and CSV statement import, sharing into the app, undo and data source labels.
 
-Written but **never compiled or run** (no Xcode in the authoring environment): all Swift, including the vault, record store, migrator, session coordinator and every test file.
+**Not verified:** anything on a physical iPhone; live Cognito sign-in and sync with AWS; parsing of any real bank or card statement.
 
-Working design: demo data, Home, Cards, Cost of credit, Wealth, Plan, Assistant (demo), Settings.
-Gated: real data entry (release gate in SECURITY.md).
-Pending: ViewModels, sync layer, performance work, XCUITests, device verification.
+**Gated:** real data entry in Release builds (release gates in SECURITY.md). There is still no way to recover a vault after losing the device or deleting the app.
 
-Milestone D1 (30 Dec 2026): read-only networking layer, DTOs, mappers and a Debug-only local-backend screen are written (see NETWORKING.md). Statically checked against the backend's real responses; **not compiled or run**. Sync, outbox and live sign-in are not started.
+**Not built:** Gmail, Account Aggregator and bill fetch (designs in `docs/DATA-SOURCES.md`), reminders, Excel files, scanned PDFs.

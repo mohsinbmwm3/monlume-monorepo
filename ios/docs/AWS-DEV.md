@@ -30,8 +30,11 @@ password and then a new one; the app does not handle passwords itself.
 ## Install on an iPhone
 
 1. Open `ios/MonLume.xcodeproj`, select the MonLume target → Signing & Capabilities → choose your team.
-2. Select your iPhone as the destination, scheme MonLume (Debug), Run.
+   If Apple refuses the `com.example.monlume` identifier for your team, stop and decide on a new one: it also separates app data and Keychain items.
+2. Select your iPhone as the destination, scheme MonLume (Debug). For the first run add `-MonLumeVaultTesting` under Product → Scheme →
+   Edit Scheme → Run → Arguments, then Run and create the vault. Later launches from the home screen open the vault without it.
 3. On the phone: Settings → General → VPN & Device Management → trust your developer certificate.
+   Keep `-MonLumeLocalBackend` off, or the app will look for a server on the phone itself.
 4. In MonLume: Settings → Cloud sync → Turn on cloud sync, sign in, then choose what to upload.
 
 ## Live checks still to run (not run by the assistant)

@@ -1,6 +1,6 @@
 # MonLume security design
 
-Status: implemented in source, **not yet compiled or run**. See QA.md. No independent audit has been done, and nothing here is a blanket security claim.
+Status: compiled and tested in the simulator; **not yet verified on a physical device**. See QA.md. No independent audit has been done, and nothing here is a blanket security claim.
 
 ## Scope
 Local, offline protection of personal finance data on one iPhone or iPad. Demo data is fictional and stays in a plaintext Data Protection file. Real-data entry is gated off (see release gates).
@@ -21,6 +21,9 @@ Local, offline protection of personal finance data on one iPhone or iPad. Demo d
 
 ## Networking (milestone D1)
 HTTPS only outside Debug loopback; ATS on with no exceptions in Release; system trust only; ephemeral session with no cache, cookies or credential storage; redirects refused; no tokens, amounts or response bodies in logs; `x-local-identity` exists only in a `#if DEBUG` file. Details and limits: NETWORKING.md. Not yet verified on a device or against a deployed stack.
+
+## Imported statements
+Files are read in memory and never kept; passwords are used once and never stored or logged. Card numbers are cut to four digits on extraction. Files shared into the app are deleted from its Inbox once read. An open preview is discarded when the app leaves the foreground. Sign-in uses a private browser session, so switching accounts always asks who you are.
 
 ## Known limits (stated plainly)
 - Keys are Keychain items, not Secure Enclave keys. Swift gives no guaranteed zeroisation of every in-memory copy.

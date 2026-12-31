@@ -42,7 +42,7 @@ explicit separation of charges billed, payments confirmed, outstanding balance a
 - Contract for the backend: `contracts/API_CONTRACT.md`. Golden fixtures: `contracts/fixtures/`. Regenerate demo statements and fixtures with
   `python3 ios/tools/gen_demo_statements.py` (also an independent reference implementation of the rules).
 - Demo statements are fictional and include two deliberate flaws: Orbit Nov has a ₹1,500 unexplained difference, and Atlas has no Nov statement.
-- Statement import (PDF/CSV) is not built; non-demo data has no statements yet.
+- Statements can be imported from PDF or CSV (see `docs/DATA-SOURCES.md`). Tested with synthetic files only.
 - After pulling, re-run `xcodegen` so new files are included.
 
 ## Deviations from the brief
@@ -52,13 +52,13 @@ explicit separation of charges billed, payments confirmed, outstanding balance a
 - iPad uses bounded readable width, not yet a NavigationSplitView or inspector.
 
 ## Not built
-CSV/PDF import, reminders, XIRR UI (calculator exists and is tested), snowball/avalanche, saved scenarios, onboarding for manual transactions, localisation, UI tests, VoiceOver/Dynamic Type audit, screenshots.
+Reminders, XIRR UI (calculator exists and is tested), snowball/avalanche, saved scenarios, onboarding for manual transactions, localisation, UI tests, VoiceOver/Dynamic Type audit, screenshots.
 
 ## Data
 `PersistedState { hasOnboarded, isDemo, data: FinanceData, prefs }` in `monlume-state.json`. Seed totals: exposure ₹6,72,000, limit ₹15,60,000 (43.08%), net charges ₹28,460, funding ₹7,71,000 (₹4,71,000 without bonus), portfolio ₹24,75,000 (+₹3,75,000, 17.86%), known net worth ₹20,88,000.
 
 ## Next
-Milestone B: manual entry flows, CSV import preview, full date-based repayment simulation, golden fixture tests.
+Milestone B: manual entry flows, full date-based repayment simulation, golden fixture tests.
 
 ## Engineering docs
 See docs/ARCHITECTURE.md, docs/SECURITY.md (release gates), docs/QA.md and docs/CURRENT_STATE.md.
