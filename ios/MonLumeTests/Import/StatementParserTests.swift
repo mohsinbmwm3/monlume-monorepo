@@ -47,6 +47,29 @@ final class StatementParserTests: XCTestCase {
         guard case .bank(let gap)? = StatementParser.parse(StatementText(plain: F.bank.split(separator: "\n").filter { !$0.contains("RENT") }.joined(separator: "\n"))) else { return XCTFail() }
         XCTAssertEqual(gap.balanceBreaks, 1)
     }
+    func testBankLayoutsInCommonUse() throws {
+        func read(_ t: String, pdf: Bool) throws -> ParsedBankStatement {
+            var text = StatementText(plain: t)
+            if pdf { guard case .text(let x) = try StatementFileReader.read(F.pdf(t)) else { throw ProviderError.unrecognised(layout: "") }; text = x }
+            guard case .bank(let b)? = StatementParser.parse(text) else { throw ProviderError.unrecognised(layout: "") }
+            return b
+        }
+        for pdf in [false, true] {
+            let a = try read(F.bankReferenceColumns, pdf: pdf)
+            XCTAssertEqual(a.lines.map(\.amount), [.rupees(1_250), .rupees(90_000), Money(paise: 1_234_550)], "pdf \(pdf)")
+            XCTAssertEqual(a.lines.map(\.direction), [.debit, .credit, .debit]); XCTAssertEqual(a.closingBalance, Money(paise: 12_640_450)); XCTAssertEqual(a.lastFour, "1234")
+            XCTAssertEqual(a.balanceBreaks, 0); XCTAssertEqual(a.unreadRows, []); XCTAssertEqual(a.openingBalance, .rupees(50_000))
+
+            let b = try read(F.bankNumberedRows, pdf: pdf)
+            XCTAssertEqual(b.lines.map(\.amount), [.rupees(450), .rupees(60_000), .rupees(5_000)], "pdf \(pdf)"); XCTAssertEqual(b.lines.map(\.direction), [.debit, .credit, .debit])
+            XCTAssertEqual(b.issuer, .iciciAmazonPay); XCTAssertEqual(b.lastFour, "4455"); XCTAssertEqual(b.balanceBreaks, 0); XCTAssertEqual(b.unreadRows, []); XCTAssertEqual(b.openingBalance, .rupees(10_000))
+            XCTAssertTrue(b.lines[0].title.contains("EXAMPLE CAFE")); XCTAssertFalse(b.lines[0].title.contains("0.00"))
+
+            let c = try read(F.bankOverdrawn, pdf: pdf)
+            XCTAssertEqual(c.lines.map(\.balanceAfter), [.rupees(-500), .rupees(1_500)], "pdf \(pdf)"); XCTAssertEqual(c.lines.map(\.direction), [.debit, .credit])
+            XCTAssertEqual(c.balanceBreaks, 0); XCTAssertEqual(c.closingBalance, .rupees(1_500))
+        }
+    }
     func testCSV() throws {
         guard case .card(let c)? = CSVStatementParser.parse(F.cardCSV) else { return XCTFail() }
         XCTAssertEqual(c.lines.map(\.amount), [Money(paise: 125_050), .rupees(500)]); XCTAssertEqual(c.lines.map(\.direction), [.debit, .credit]); XCTAssertEqual(c.difference, .zero)

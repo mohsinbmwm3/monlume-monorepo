@@ -6,6 +6,10 @@ enum BankStatementParser {
     private static let tail = Pattern(#"^(.*?)\s+(?:"# + StatementAmount.currency + #"([0-9][0-9,]*\.[0-9]{2})\s*(CR|DR)?\s+)(-?)"# + StatementAmount.currency + #"([0-9][0-9,]*\.[0-9]{2})\s*(CR|DR)?\.?$"#)
     private static let account = Pattern(#"(?:a/c|account)[^0-9xX*]{0,25}[0-9xX*• ]*?([0-9]{4})(?![0-9])"#)
     private static let openingRow = Pattern(#"\b(opening balance|b/f|brought forward)\b"#)
+    /// A row number before the date, as ICICI and others print.
+    private static let serial = Pattern(#"^[0-9]{1,4}\.?\s+(?=[0-9]{1,2}[\s/.-])"#)
+    /// The other money column, printed as 0.00 or a dash instead of being left empty.
+    private static let trailingAmount = Pattern(#"^(.*?)\s+"# + StatementAmount.currency + #"([0-9][0-9,]*\.[0-9]{2}|-)$"#)
     private static let anyAmount = Pattern(#"[0-9]\.[0-9]{2}(?![0-9])"#)
 
     static func looksLikeOne(_ text: StatementText) -> Bool {
@@ -22,15 +26,25 @@ enum BankStatementParser {
         struct Row { var date: Date, title: String, amount: Money, mark: String, balance: Money, x: Double, ref: String }
         var rows: [Row] = []
         for line in text.lines {
-            guard let (date, rest) = StatementDate.prefix(line.text) else { continue }
+            var text = line.text
+            if StatementDate.prefix(text) == nil || serial.matches(text), let g = serial.groups(text) {
+                let shorter = String(text.dropFirst(g[0].count))
+                if StatementDate.prefix(shorter) != nil { text = shorter }
+            }
+            guard let (date, rest) = StatementDate.prefix(text) else { continue }
             if openingRow.matches(rest) { if out.openingBalance == nil, let last = line.cells.last { out.openingBalance = StatementAmount.whole(last.text, bank: true) }; continue }
-            guard let g = tail.groups(rest), let amount = Money.parse(g[2]), let bal = Money.parse(g[5]), amount.paise > 0 else {
+            guard let g = tail.groups(rest), var amount = Money.parse(g[2]), let bal = Money.parse(g[5]) else {
                 if anyAmount.matches(rest) { out.unreadRows.append(line.ref) }
                 continue
             }
-            var title = g[1]
+            var title = g[1], isFirstColumn: Bool?
+            if let t = trailingAmount.groups(title), t[2] == "-" || Money.parse(t[2]).map({ $0 == .zero || amount == .zero }) == true {
+                title = t[1]
+                if amount == .zero, let other = Money.parse(t[2]) { amount = other; isFirstColumn = true } else { isFirstColumn = false }
+            }
+            guard amount.paise > 0 else { out.unreadRows.append(line.ref); continue }
             if let (_, r) = StatementDate.prefix(title) { title = r }          // value date
-            let x = line.cells.count >= 2 ? line.cells[line.cells.count - 2].midX : 0
+            let back = isFirstColumn == true ? 3 : 2, x = line.cells.count >= back ? line.cells[line.cells.count - back].midX : 0
             rows.append(Row(date: date, title: title, amount: amount, mark: g[3].uppercased(), balance: g[4] == "-" || g[6].uppercased() == "DR" ? -bal : bal, x: x, ref: line.ref))
         }
         // Column headings settle the first row when no opening balance is printed.

@@ -72,6 +72,38 @@ enum StatementFixtures {
     03/12/2026  RENT TRANSFER  30,000.00  1,20,000.00
     05/12/2026  ATM CASH  5,000.00  1,15,000.00
     """
+    /// Reference number and a second date between the narration and the amounts; a long narration wraps.
+    static let bankReferenceColumns = """
+    SAMPLE BANK LTD
+    Account No : 50100000001234
+    Statement From : 01/11/2026 To : 30/11/2026
+    Date  Narration  Chq./Ref.No.  Value Dt  Withdrawal Amt.  Deposit Amt.  Closing Balance
+    01/11/26  UPI-EXAMPLE STORE-STORE@EXAMPLE  0000630512345678  01/11/26  1,250.00  48,750.00
+    PAYMENT FROM PHONE
+    05/11/26  NEFT CR-EXAMPLE LTD-SALARY  N305260000000001  05/11/26  90,000.00  1,38,750.00
+    18/11/26  CREDIT CARD BILL PAYMENT  0000630599999999  18/11/26  12,345.50  1,26,404.50
+    STATEMENT SUMMARY :-
+    Opening Balance  Dr Count  Cr Count  Debits  Credits  Closing Bal
+    50,000.00  2  1  13,595.50  90,000.00  1,26,404.50
+    """
+    /// Row numbers first, and 0.00 in the column that doesn't apply.
+    static let bankNumberedRows = """
+    ICICI Bank
+    Statement of Transactions in Savings Account Number: XXXXXXXX4455
+    S No.  Value Date  Transaction Date  Transaction Remarks  Withdrawal Amount (INR)  Deposit Amount (INR)  Balance (INR)
+    1  02/12/2026  02/12/2026  UPI/EXAMPLE CAFE/PAYMENT  450.00  0.00  9,550.00
+    2  07/12/2026  07/12/2026  NEFT-EXAMPLE LTD-SALARY  0.00  60,000.00  69,550.00
+    3  09/12/2026  09/12/2026  ATM/CASH WDL  5,000.00  0.00  64,550.00
+    """
+    /// Written months, two dates, and an overdrawn balance.
+    static let bankOverdrawn = """
+    Specimen Bank of India
+    Account Number : 00000012345678901
+    Opening Balance  1,000.00
+    Txn Date  Value Date  Description  Debit  Credit  Balance
+    3 Oct 2026  3 Oct 2026  TO TRANSFER-UPI EXAMPLE  1,500.00  500.00 DR
+    6 Oct 2026  6 Oct 2026  BY TRANSFER-EXAMPLE LTD  2,000.00  1,500.00 CR
+    """
     static let cardCSV = """
     Statement Date,18/12/2026
     Previous Balance,"1,000.00"
@@ -84,17 +116,17 @@ enum StatementFixtures {
 
     /// Draws each cell at its own position, a column at a time, as real statement generators do.
     static func pdf(_ text: String, password: String? = nil) -> Data {
-        let size = CGRect(x: 0, y: 0, width: 595, height: 842)
         let format = UIGraphicsPDFRendererFormat()
         if let password { format.documentInfo = [kCGPDFContextUserPassword as String: password, kCGPDFContextOwnerPassword as String: password + "-owner"] }
         let rows = text.split(separator: "\n").map { $0.components(separatedBy: "  ").filter { !$0.isEmpty } }
-        let font = UIFont.systemFont(ofSize: 7)
+        let font = UIFont.systemFont(ofSize: 7), columns = rows.map(\.count).max() ?? 0
+        let size = CGRect(x: 0, y: 0, width: columns > 5 ? Double(columns) * 125 : 595, height: 842)      // wide tables are printed landscape
         return UIGraphicsPDFRenderer(bounds: size, format: format).pdfData { c in
             c.beginPage()
-            for column in 0..<(rows.map(\.count).max() ?? 0) {
+            for column in 0..<columns {
                 for (n, r) in rows.enumerated() where column < r.count {
                     // Later columns are placed from the right edge, so amounts line up whatever the row holds.
-                    let x = column == 0 ? 30.0 : 555 - Double(r.count - column) * 110
+                    let x = column == 0 ? 30.0 : size.width - 40 - Double(r.count - column) * 110
                     (r[column] as NSString).draw(at: CGPoint(x: max(x, 30 + Double(column) * 95), y: 40 + Double(n) * 18), withAttributes: [.font: font])
                 }
             }
