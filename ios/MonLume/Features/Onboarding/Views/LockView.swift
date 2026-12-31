@@ -100,7 +100,7 @@ struct VaultSetupView: View {
                 MonLumeWordmark(markSize: 36, font: .title2.weight(.semibold))
                 Text("Set up your encrypted vault").font(.title2.weight(.semibold))
                 Text("MonLume encrypts your financial records on this device using a key stored in the iOS Keychain. Using it needs Face ID, Touch ID or your device passcode.")
-                Label("The key stays on this device. If you lose or reset the device, or restore it onto a new one, the data can't be recovered unless you have a recovery export. Cloud backup of this data isn't available yet.", systemImage: "exclamationmark.triangle")
+                Label("The key stays on this device. If you lose or reset the device, or restore it onto a new one, the data can only be recovered from a backup you made in Settings, with its passphrase. Backups aren't automatic.", systemImage: "exclamationmark.triangle")
                     .foregroundStyle(Theme.warning)
                 Toggle("I understand the recovery limits", isOn: $acknowledged)
                 Button { Task { await session.setUpVault(acknowledgedRecoveryRisk: acknowledged) } } label: {

@@ -147,3 +147,11 @@ final class AccountAggregatorTests: XCTestCase {
         for p in PlannedProviders.all { guard case .notConnected = p.status else { return XCTFail(p.id) } }
     }
 }
+
+final class PrivacySummaryTests: XCTestCase {
+    func testItNeverClaimsNothingLeavesWhenSomethingDoes() {
+        XCTAssertTrue(PrivacySummary.text(syncing: false, gmail: false).contains("Nothing leaves this device"))
+        for (s, g) in [(true, false), (false, true), (true, true)] { XCTAssertFalse(PrivacySummary.text(syncing: s, gmail: g).contains("Nothing leaves")) }
+        XCTAssertTrue(PrivacySummary.text(syncing: false, gmail: true).contains("Gmail is connected"))
+    }
+}

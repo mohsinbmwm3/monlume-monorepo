@@ -60,8 +60,7 @@ struct SettingsView: View {
                     if let e = store.saveError { Text(e).font(.footnote).foregroundStyle(Theme.negative) }
                 }
                 Section("Privacy") {
-                    Text(syncing ? "Cloud sync is on: your records are also stored on MonLume's servers, where the service can read them. No bank connection is configured."
-                                 : "MonLume works offline. Cloud sync is off and no bank connection is configured. Nothing leaves this device.")
+                    Text(PrivacySummary.text(syncing: syncing, gmail: store.mail != nil))
                         .font(.footnote).foregroundStyle(.secondary)
                     LabeledContent("AI assistant", value: "Local demo assistant")
                 }
@@ -117,5 +116,15 @@ struct SettingsView: View {
     private func discardExport() {
         ExportFile.discard(exportURL)
         exportURL = nil
+    }
+}
+
+/// One place that says where data goes, so it can't fall behind what is switched on.
+enum PrivacySummary {
+    static func text(syncing: Bool, gmail: Bool) -> String {
+        let cloud = syncing ? "Cloud sync is on: your records are also stored on MonLume's servers, where the service can read them."
+                            : "Cloud sync is off, so your records stay on this device."
+        let mail = gmail ? " Gmail is connected: this device asks Google for statement emails directly, and MonLume's servers never see them." : ""
+        return cloud + mail + " No bank connection is configured." + (syncing || gmail ? "" : " Nothing leaves this device.")
     }
 }

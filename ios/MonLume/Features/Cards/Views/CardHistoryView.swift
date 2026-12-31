@@ -157,7 +157,7 @@ struct CardHistoryView: View {
                     }
                 }
                 .fpCard(padding: 4)
-                Text("The principal still to be billed isn't printed on these lines, so it isn't estimated. Enter it under Edit if you know it.").font(.caption).foregroundStyle(Theme.secondaryText)
+                Text("The principal still to be billed isn't printed on these lines, so MonLume doesn't estimate it.").font(.caption).foregroundStyle(Theme.secondaryText)
             }
         }
     }

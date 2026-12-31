@@ -87,7 +87,7 @@ struct CardsView: View {
         let hasStatements = !store.data.statements.isEmpty
         let net = hasStatements ? c.charges.net : legacy.net
         let detail: String = hasStatements
-            ? (c.needsReviewCount > 0 ? "\(c.needsReviewCount) of \(c.statementCount) statements need review" : "All \(c.statementCount) statements reconcile")
+            ? (c.needsReviewCount > 0 ? "\(c.needsReviewCount) of \(c.statementCount) statement\(c.statementCount == 1 ? "" : "s") to review" : (c.statementCount == 1 ? "The statement reconciles" : "All \(c.statementCount) statements reconcile"))
             : "No statements yet"
         return NavigationLink { AuditorView() } label: {
             HStack(spacing: 14) {

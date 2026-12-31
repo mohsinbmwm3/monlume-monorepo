@@ -57,7 +57,7 @@ struct AboutView: View {
                 LabeledContent("Build", value: build)
             }
             Section("Privacy") {
-                Text("MonLume works offline. No account, no cloud sync, and no bank connection is configured. Nothing leaves this device.")
+                Text("Your records stay on this device unless you turn on cloud sync. Settings shows what is connected now.")
                     .font(.footnote).foregroundStyle(Theme.secondaryText)
             }
         }

@@ -61,7 +61,7 @@ struct BackupView: View {
             Button(suggested ? "Choose my own" : "Suggest a strong one") { suggested.toggle(); confirmation = ""; passphrase = suggested ? BackupCrypto.suggestedPassphrase() : "" }
             Button("Create backup…", action: make).disabled(passphrase.count < BackupCrypto.minimumPassphrase || passphrase != confirmation)
         } header: { Text("Back up") } footer: {
-            Text("Includes everything on this phone, also what cloud sync leaves out: bank transactions, import history and where balances came from. The file is encrypted before you save it. Choose iCloud Drive to keep it if you lose your phone. Without the passphrase nobody can open it, including us.")
+            Text("Includes everything on this phone, also what cloud sync can leave out: bank transactions, import history and where balances came from. The file is encrypted before you save it. Choose iCloud Drive to keep it if you lose your phone. Without the passphrase nobody can open it, including us.")
         }
     }
 
