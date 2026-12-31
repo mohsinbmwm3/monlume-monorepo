@@ -70,9 +70,8 @@ and sync code did **not** run against AWS, so its results come from the local ba
 
 **Remaining, by design or awaiting a decision**
 
-- **Vault recovery (decided: cloud backup).** You chose cloud backup for device-loss recovery. Note that cloud sync is server-readable
-  (encrypted in transit and at rest with KMS, not end-to-end encrypted), and local-only records (bank transactions, import history) are not
-  included in cloud sync yet.
+- **Vault recovery (built, check on the iPhone).** Settings > Backup makes an encrypted file you can save to iCloud Drive. It holds everything on
+  the phone. Keep the passphrase somewhere else: without it the file can't be opened. Backups aren't automatic. Cloud sync isn't a full backup.
 - **Old plaintext file (undecided; kept for now).** `monlume-state.json` from before the vault stays after migration, protected by iOS file
   protection only. It will not be deleted without your explicit approval.
 - **Exports are readable files** once shared. Until then they sit in the app's temporary folder with iOS file protection.
@@ -97,7 +96,7 @@ and sync code did **not** run against AWS, so its results come from the local ba
 - Without a previous balance and total due, nothing can be reconciled and the card's balance isn't changed.
 - A PDF and a CSV of the same period may word transactions differently. Matches are flagged, not merged.
 - Scanned PDFs and Excel files aren't supported.
-- Statements over 250 lines stay on the device. Bank transactions and import history never sync.
+- Statements over 250 lines stay on the device. Import history never syncs. Bank transactions sync only if you choose it, once the new server version is deployed.
 - If cloud sync is already on with upload approved, a new import uploads at the next sync. For a device-only test, keep sync off.
 
 ## Installing on your iPhone
@@ -135,7 +134,12 @@ Fictional data first. Stop at the first failure.
 - [ ] Export asks for a fresh sign-in, and normal sync still works afterwards
 - [ ] Use a different account: nothing moves until you choose
 
-**Real statement, sync off** (only after deciding on recovery)
+**Backup** (fictional data; do this before any real statement)
+- [ ] Settings > Backup: save a file to iCloud Drive, and keep its passphrase away from the phone
+- [ ] Add another card, then restore the file: the comparison is right, and the extra card is gone afterwards
+- [ ] A wrong passphrase is refused and nothing changes
+
+**Real statement, sync off** (only after the backup checks pass)
 - [ ] Settings shows cloud sync is off. If it was on for the tests above, turn it off and remove the fictional data first
 - [ ] Turn on Airplane Mode for the import
 - [ ] Import one statement; compare the total, minimum, due date and every line with the PDF
@@ -156,3 +160,11 @@ Fictional data first. Stop at the first failure.
 8. Allow real data in the build: `AppConfig.realDataEntryEnabled` is off in Release on purpose.
 
 Part B was approved on 31 Dec 2026 with the gaps above still open.
+
+## Before Gmail is used
+
+1. Create the Google client ID (steps in [DATA-SOURCES.md](DATA-SOURCES.md)) and put it in `ios/Config/Local.xcconfig`.
+2. Pass the backup checks, and import one real statement per bank from a file first. If its layout isn't read, Gmail won't read it either.
+3. Keep cloud sync off for the first scan. Scan one month, compare with the PDFs, then six months.
+4. Check that each bank's emails were found; the sender addresses are assumptions.
+5. Disconnect, and check MonLume is gone from your Google account's third-party access page.
